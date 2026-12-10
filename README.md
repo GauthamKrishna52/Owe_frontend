@@ -1,56 +1,45 @@
-# Welcome to your Expo app 👋
+# Microloan mobile app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+React Native app built with Expo and TypeScript for the Microloan Spring Boot API.
 
-## Get started
+## Run during development
 
-1. Install dependencies
+1. Start the backend on port `8080`.
+2. Install Android Studio and its Android SDK, then connect an Android phone with USB debugging enabled (or start an Android emulator).
+3. Set the API URL for the device you are using:
 
-   ```bash
-   npm install
-   ```
+   - Localhost (web/desktop): `EXPO_PUBLIC_API_URL=http://localhost:8080`
+   - Android emulator: `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080`
+   - Android phone over the same Wi-Fi: `EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:8080`
+   - Android phone through USB port forwarding: `EXPO_PUBLIC_API_URL=http://127.0.0.1:8080`
 
-2. Start the app
+   Put the selected value in a `.env` file in this folder. For USB, run `adb reverse tcp:8080 tcp:8080` while the phone is connected. The backend can then stay bound to localhost.
 
-   ```bash
-   npx expo start
-   ```
+4. Run `npx expo start`. For an emulator, press `a` in the Expo terminal. For a phone, open the app in Expo Go while the phone and computer are connected to the same development network.
 
-In the output, you'll find options to open the app in a
+## Build and install an Android APK over USB
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+After Android Studio, the Android SDK, and `adb` are installed:
 
 ```bash
-npm run reset-project
+# Set EXPO_PUBLIC_API_URL in .env to http://127.0.0.1:8080 first.
+adb reverse tcp:8080 tcp:8080
+npx expo prebuild --platform android
+cd android
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Keep USB debugging enabled and the `adb reverse` mapping active when testing the APK against a backend running on the computer. For a phone on Wi-Fi, set the URL to the computer's LAN IP instead. Android blocks plain HTTP outside development unless the app explicitly permits it; this app currently permits HTTP for local testing. Use HTTPS and a production API URL before distributing the app.
 
-### Other setup steps
+## Backend behavior in the app
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+- Sign in and account creation use `/api/auth`; the access token is stored with Expo SecureStore.
+- The Home screen reads the saved balance snapshot from `/api/balances`. Settlement suggestions come from the backend and show only payments involving the current user.
+- Connection search uses names; the backend's search response does not include email addresses, so sending a connection request asks for the account email separately.
+- Money requests, offline payment records, confirmation, disputes, connection changes, history, and profile edits call their existing backend routes.
+- Only confirmed shared transactions affect displayed balances. Incognito entries are labeled as private.
 
-## Learn more
+## API URL configuration
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+The app uses `EXPO_PUBLIC_API_URL` at bundle time. If unset, it defaults to `http://localhost:8080`. For Android emulators and phones, set the device-specific URL above. Do not place backend signing keys or payment-provider secrets in this mobile app.

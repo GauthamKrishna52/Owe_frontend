@@ -31,6 +31,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -41,3 +44,36 @@ example
 # generated native folders
 /ios
 /android
+
+/google-services.json
+*firebase-adminsdk*.json
+
+# Firebase configuration and server credentials, including renamed copies
+**/google-services*.json
+**/GoogleService-Info*.plist
+**/*service-account*.json
+**/*service_account*.json
+**/*firebase-adminsdk*.json
+
+# Signing credentials and certificates
+*.keystore
+*.pfx
+*.der
+credentials.json
+
+# Local credentials, tools and private configuration
+/secrets/
+/.secrets/
+/.aws/
+/.codex/
+/.agents/
+/.npmrc
+/.yarnrc.yml
+/.netrc
+/.vscode/launch.json
+
+# Native build outputs
+*.apk
+*.aab
+*.ipa
+*.log
