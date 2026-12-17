@@ -57,24 +57,24 @@ export function Payment({ mode, people, close, save, busy }: Props) {
         <Animated.View entering={ZoomIn.springify().damping(14)} style={s.tick}>
           <Icon name="check" color={C.lime} size={54} />
         </Animated.View>
-        <Text style={s.title}>{request ? 'Request sent' : 'Payment recorded'}</Text>
+        <Text style={s.title}>{request ? 'Loan request sent' : 'Loan recorded'}</Text>
         <Text style={s.detail}>
           {money(Number(amount), currency)}
-          {request ? ' requested from ' : ' paid to '}
+          {request ? ' requested from ' : ' lent to '}
           {person?.name}
         </Text>
-        <Text style={s.detail}>Tap anywhere to close</Text>
+        <Text style={s.detail}>Waiting for confirmation · Tap to close</Text>
       </Pressable> : <>
         <View style={[s.head, typing && { paddingVertical: 4 }]}>
           <RoundButton name={person ? 'back' : 'close'} label={person ? 'Change person' : 'Close'} onPress={back} />
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.bold, { flexShrink: 1 }]}>{request ? 'Request money' : 'Record payment'}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.bold, { flexShrink: 1 }]}>{request ? 'Borrow money' : 'Lend money'}</Text>
           {typing ? <Pressable accessibilityRole="button" onPress={() => Keyboard.dismiss()} hitSlop={8} style={s.done}>
             <Text style={s.bold}>Done</Text>
           </Pressable> : person ? <RoundButton name="close" label="Close" onPress={() => { if (!busy) close(); }} /> : <View style={{ width: 44 }} />}
         </View>
         {!person ? <FormScroll key="picker" resetKey={query} contentContainerStyle={s.body}
           header={<View style={s.body}>
-            <Text style={[s.title, typing && { display: "none" }]}>{request ? 'Who owes you?' : 'Who did you pay?'}</Text>
+            <Text style={[s.title, typing && { display: "none" }]}>{request ? 'Who will you borrow from?' : 'Who did you lend to?'}</Text>
             <TextInput
               style={s.input}
               placeholder="Search connections" returnKeyType="done"
@@ -148,7 +148,7 @@ export function Payment({ mode, people, close, save, busy }: Props) {
               disabled={!valid || busy}
               onPress={submit}
               style={({ pressed }) => [s.submit, { opacity: !valid ? 0.5 : pressed ? 0.75 : 1 }]}>
-              {busy ? <ActivityIndicator color={C.ink} /> : <Text style={s.bold}>{request ? 'Send request' : 'Record payment'}</Text>}
+              {busy ? <ActivityIndicator color={C.ink} /> : <Text style={s.bold}>{request ? 'Ask to borrow' : 'Record loan'}</Text>}
             </Pressable>
           </FormScroll>}
       </>}

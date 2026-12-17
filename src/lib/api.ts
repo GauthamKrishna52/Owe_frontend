@@ -8,7 +8,7 @@ let refreshInFlight: Promise<string | null> | null = null;
 export type Profile = { id: string; username: string; name: string; upiId?: string | null; createdAt: string };
 export type Connection = { userId: string; name: string; email: string; upiId?: string | null; connectedAt: string };
 export type ConnectionRequest = { id: string; requesterId: string; requesterName: string; requesterEmail: string; recipientId: string; recipientName: string; recipientEmail: string; status: string; createdAt: string };
-export type Transaction = { id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
+export type Transaction = { loanId?: string | null; trackedLoan?: boolean; id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
 export type SuggestedPayment = { fromUserId: string; fromName: string; toUserId: string; toName: string; amount: number };
 export type IncludedTransaction = { transactionId: string; direction: 'PAID' | 'RECEIVED'; counterpartyId: string; counterpartyName: string; amount: number; recordedAt: string };
 export type CurrencyBalance = { currency: string; netAmount: number; totalPaid: number; totalReceived: number; includedTransactions: IncludedTransaction[]; suggestedPayments: SuggestedPayment[] };
@@ -115,5 +115,7 @@ export const api = {
   incomingTransactions: (token: string) => send<Transaction[]>('/api/transactions/requests/incoming', { token }),
   outgoingTransactions: (token: string) => send<Transaction[]>('/api/transactions/requests/outgoing', { token }),
   createTransaction: (token: string, route: 'requests' | 'offline', input: { otherUserEmail: string; amount: number; currency: string; note: string; incognito: boolean }) => send<Transaction>(`/api/transactions/${route}`, { method: 'POST', body: input, token }),
+  repay: (token: string, id: string, amount: string) =>
+    send<Transaction>(`/api/transactions/${id}/repayments`, { method: 'POST', body: { amount }, token }),
   transactionAction: (token: string, id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => send<Transaction>(`/api/transactions/${id}/${action}`, { method: 'POST', token }),
 };

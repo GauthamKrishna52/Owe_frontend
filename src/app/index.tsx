@@ -1,7 +1,8 @@
+import { DialogProvider, useDialog } from '@/components/dialogs';
 import { Inbox, unregisterPush } from '@/components/inbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Keyboard, Pressable,
+  ActivityIndicator, Keyboard, Pressable,
   RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,6 +26,11 @@ const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const showGoogle = Constants.executionEnvironment !== ExecutionEnvironment.StoreClient && !!GOOGLE_WEB_CLIENT_ID;
 
 export default function HomeScreen() {
+  return <DialogProvider><AccountScreen /></DialogProvider>;
+}
+
+function AccountScreen() {
+  const showDialog = useDialog();
   const typing = useKeyboardTop() !== undefined;
   const [token, setToken] = useState<string | null>(null);
   const [screen, setScreen] = useState<'auth' | 'app'>('auth');
@@ -78,18 +84,18 @@ export default function HomeScreen() {
       const message = error instanceof Error ? error.message : 'Could not load your account.';
       if (message.toLowerCase().includes('401') || message.toLowerCase().includes('unauthorized')) {
         await clearToken(); reset();
-        Alert.alert('Session expired', 'Please sign in again.');
-      } else Alert.alert('Could not refresh', message);
+        showDialog('Session expired', 'Please sign in again.');
+      } else showDialog('Could not refresh', message);
     } finally { if (id === sequence.current) { setLoading(false); setRefreshing(false); } }
-  }, [reset]);
+  }, [reset, showDialog]);
 
   useEffect(() => {
     let alive = true;
     getStoredToken().then((saved) => { if (alive && saved) { setLoading(true); setToken(saved); setScreen('app'); } else if (alive) setLoading(false); })
-      .catch(() => { if (alive) Alert.alert('Please sign in again'); })
+      .catch(() => { if (alive) showDialog('Please sign in again'); })
       .finally(() => { if (alive) restore(false); });
     return () => { alive = false; };
-  }, []);
+  }, [showDialog]);
   useEffect(() => { if (token && screen === 'app') void Promise.resolve().then(() => load(token)); }, [token, screen, load]);
 
   useEffect(() => {
@@ -111,7 +117,7 @@ export default function HomeScreen() {
   }
 
   const handleAuth = async () => {
-    if (!authEmail.trim() || !authPassword || (authMode === 'register' && (!authName.trim() || !authUsername.trim()))) { Alert.alert('Missing details', 'Enter all required details.'); return; }
+    if (!authEmail.trim() || !authPassword || (authMode === 'register' && (!authName.trim() || !authUsername.trim()))) { showDialog('Missing details', 'Enter all required details.'); return; }
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -124,14 +130,14 @@ export default function HomeScreen() {
       setScreen('app');
       setTab('Home');
     } catch (error) {
-      Alert.alert(authMode === 'login' ? 'Sign in failed' : 'Could not register', error instanceof Error ? error.message : 'Please try again.');
+      showDialog(authMode === 'login' ? 'Sign in failed' : 'Could not register', error instanceof Error ? error.message : 'Please try again.');
     }
     finally { lock.current = false; setBusy(false); }
   };
 
   const handleGoogleAuth = async () => {
     if (!GOOGLE_WEB_CLIENT_ID) {
-      Alert.alert('Google sign-in unavailable', 'Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in Frontend/.env, then rebuild the app.');
+      showDialog('Google sign-in unavailable', 'Please sign in with your email and password.');
       return;
     }
     if (lock.current) return;
@@ -152,7 +158,7 @@ export default function HomeScreen() {
       setTab('Home');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Please try again.';
-      if (!message.toLowerCase().includes('cancel')) Alert.alert('Google sign-in failed', message);
+      if (!message.toLowerCase().includes('cancel')) showDialog('Google sign-in failed', message);
     } finally { lock.current = false; setBusy(false); }
   };
 
@@ -164,19 +170,19 @@ export default function HomeScreen() {
     try {
       await action();
       await load(token);
-      if (success) Alert.alert('Done', success);
+      if (success) showDialog('Done', success);
       return true;
     } catch (error) {
-      Alert.alert('Could not complete action', error instanceof Error ? error.message : 'Please try again.');
+      showDialog('Could not complete action', error instanceof Error ? error.message : 'Please try again.');
       return false;
     } finally { lock.current = false; setBusy(false); }
   };
-  const sendConnection = (user: Profile) => Alert.alert('Send connection request?', `Send a request to ${user.name} (@${user.username})?`, [
+  const sendConnection = (user: Profile) => showDialog('Send connection request?', `Send a request to ${user.name} (@${user.username})?`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Send request', onPress: () => withAction(() => api.sendConnection(token!, user.id), 'Connection request sent.') },
   ]);
   const respondConnection = (id: string, accept: boolean) => withAction(() => api.respondConnection(token!, id, accept), accept ? 'Connection added.' : 'Request declined.');
-  const removeConnection = (userId: string, name: string) => Alert.alert('Remove connection?', `Remove ${name} from your connections?`, [
+  const removeConnection = (userId: string, name: string) => showDialog('Remove connection?', `Remove ${name} from your connections?`, [
     { text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => withAction(() => api.removeConnection(token!, userId), 'Connection removed.') },
   ]);
   const doLogout = async () => {
@@ -236,13 +242,13 @@ export default function HomeScreen() {
           onRespond={respondConnection}
           onRemove={removeConnection}
           busy={busy} />}
-        {tab === 'Activity' && <ActivityTab data={data} onAction={(id, action) => withAction(() => api.transactionAction(token, id, action))} busy={busy} />}
+        {tab === 'Activity' && <ActivityTab data={data} repay={(id, amount) => withAction(() => api.repay(token, id, amount), 'Repayment recorded. Waiting for the lender to confirm.')} onAction={(id, action) => withAction(() => api.transactionAction(token, id, action))} busy={busy} />}
         {tab === 'Profile' && <ProfileTab
           data={data}
           name={profileName}
           setName={setProfileName}
           busy={busy}
-          onSave={() => profileName.trim() ? withAction(() => api.updateProfile(token, profileName.trim(), data.profile?.upiId ?? null), 'Profile updated.') : Alert.alert('Enter your name')}
+          onSave={() => profileName.trim() ? withAction(() => api.updateProfile(token, profileName.trim(), data.profile?.upiId ?? null), 'Profile updated.') : showDialog('Enter your name')}
           onLogout={doLogout} />}
       </Animated.View>
     </FormScroll>
@@ -337,6 +343,7 @@ function AuthView({ mode, setMode, name, setName, username, setUsername, email, 
 }
 
 function HomeTab({ data, go, openModal }: { data: Snapshot; go: (tab: Tab) => void; openModal: (mode: 'request' | 'offline') => void }) {
+  const showDialog = useDialog();
   const balances = data.balance?.currencies ?? [];
   const [currency, choose] = useState('');
   const item = balances.find(b => b.currency === currency) ?? balances[0];
@@ -353,12 +360,12 @@ function HomeTab({ data, go, openModal }: { data: Snapshot; go: (tab: Tab) => vo
     <View style={styles.quickActions}>
       {(['request', 'offline'] as const).map(mode => <Pressable
         key={mode}
-        onPress={() => data.connections.length ? openModal(mode) : Alert.alert('Add a connection first', 'Choose someone to connect with before you record a payment or send a request.', [
+        onPress={() => data.connections.length ? openModal(mode) : showDialog('Add a connection first', 'Choose someone to connect with before you borrow or lend money.', [
           { text: 'Cancel', style: 'cancel' }, { text: 'Find people', onPress: () => go('Connections') }
         ])}
         style={({ pressed }) => [styles.actionCard, { backgroundColor: mode === 'request' ? C.lime : '#DCD7FF' }, pressed && { transform: [{ scale: 0.97 }] }]}>
         <Icon name={mode === 'request' ? 'request' : 'record'} size={28} />
-        <Text style={styles.actionTitle}>{mode === 'request' ? 'Request money' : 'Record payment'}</Text>
+        <Text style={styles.actionTitle}>{mode === 'request' ? 'Borrow money' : 'Lend money'}</Text>
       </Pressable>)}
     </View>
     {!data.connections.length && <Pressable style={styles.noticeCard} onPress={() => go('Connections')}>
@@ -496,10 +503,21 @@ function ConnectionsTab({ data, query, setQuery, results, message, onSend, onRes
     {busy && <ActivityIndicator style={{ margin: 12 }} color={C.green} />}
   </View>;
 }
-function ActivityTab({ data, onAction, busy }: { data: Snapshot; onAction: (id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => void; busy: boolean }) {
-  const currentId = data.balance?.currentUserId;
+function ActivityTab({ data, onAction, busy, repay }: { data: Snapshot; repay: (id: string, amount: string) => void; onAction: (id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => void; busy: boolean }) {
+  const showDialog = useDialog();
+  const totals = new Map<string, { paid: number; pending: number }>();
+  for (const tx of data.history) {
+    if (!tx.loanId) continue;
+    const amounts = totals.get(tx.loanId) ?? { paid: 0, pending: 0 };
+    const cents = Math.round(Number(tx.amount) * 100);
+    if (tx.status === 'CONFIRMED') amounts.paid += cents;
+    if (tx.status === 'REPORTED_PAID') amounts.pending += cents;
+    totals.set(tx.loanId, amounts);
+  }
+  const outstanding = (tx: Transaction) => Math.round(Number(tx.amount) * 100) - (totals.get(tx.id)?.paid ?? 0);
+  const currentId = data.profile?.id;
   const [openOnly, filter] = useState(false);
-  const pending = data.history.filter((t) => ['REQUESTED', 'ACCEPTED', 'REPORTED_PAID', 'DISPUTED'].includes(t.status));
+  const pending = data.history.filter((t) => (t.status === 'CONFIRMED' && t.trackedLoan && outstanding(t) > 0) || ['REQUESTED', 'ACCEPTED', 'REPORTED_PAID', 'DISPUTED'].includes(t.status));
   return <View>
     <Text style={styles.eyebrow}>MONEY TRACKER</Text>
     <Text style={styles.pageTitle}>Activity</Text>
@@ -510,10 +528,26 @@ function ActivityTab({ data, onAction, busy }: { data: Snapshot; onAction: (id: 
         <Text style={styles.personName}>{label} · {i ? pending.length : data.history.length}</Text>
       </Pressable>)}
     </View>
-    {(openOnly ? pending : data.history).map(tx => <TransactionCard key={tx.id} tx={tx} currentUserId={currentId}
-      incoming={tx.payerId === currentId} onAction={onAction} busy={busy} />)}
+    {(openOnly ? pending : data.history).map(tx => {
+      const balance = outstanding(tx);
+      const reserved = totals.get(tx.id)?.pending ?? 0;
+      const available = (balance - reserved) / 100;
+      return <TransactionCard key={tx.id} tx={tx} currentUserId={currentId}
+        incoming={tx.payerId === currentId} onAction={onAction} busy={busy}>
+        {tx.status === 'CONFIRMED' && tx.trackedLoan && <>
+          <Text style={styles.txNote}>{balance > 0 ? `Outstanding · ${money(balance / 100, tx.currency)}` : 'Repaid in full'}</Text>
+          {reserved > 0 && <Text style={styles.txNote}>{money(reserved / 100, tx.currency)} awaiting confirmation</Text>}
+          {tx.recipientId === currentId && available > 0 && <View style={styles.txActions}>
+            <SmallButton label="Record repayment" disabled={busy} onPress={() => showDialog(
+              'Record repayment', `How much have you already paid back to ${tx.payerName}? They’ll confirm receipt.`,
+              [{ text: 'Cancel', style: 'cancel' }, { text: 'Record repayment', onPress: amount => repay(tx.id, amount) }],
+              available, tx.currency)} />
+          </View>}
+        </>}
+      </TransactionCard>;
+    })}
     {openOnly && !pending.length && !!data.history.length && <Text style={styles.softEmpty}>All caught up.</Text>}
-    {!data.history.length && <Text style={styles.softEmpty}>No activity yet. Request money or record a payment from Home.</Text>}
+    {!data.history.length && <Text style={styles.softEmpty}>No activity yet. Borrow or lend money from Home.</Text>}
   </View>;
 }
 function ProfileTab({ data, name, setName, busy, onSave, onLogout }: { data: Snapshot; name: string; setName: (v: string) => void; busy: boolean; onSave: () => void; onLogout: () => void }) {
@@ -544,7 +578,7 @@ function ProfileTab({ data, name, setName, busy, onSave, onLogout }: { data: Sna
     </Pressable>
   </View>;
 }
-function TransactionCard({ tx, currentUserId, incoming, onAction, busy }: { tx: Transaction; currentUserId?: string; incoming: boolean; onAction: (id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => void; busy: boolean }) {
+function TransactionCard({ children, tx, currentUserId, incoming, onAction, busy }: { children: React.ReactNode; tx: Transaction; currentUserId?: string; incoming: boolean; onAction: (id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => void; busy: boolean }) {
   const isPayer = tx.payerId === currentUserId;
   const counterparty = isPayer ? tx.recipientName : tx.payerName;
   const currentRecordedOffline = tx.origin === 'OFFLINE' && tx.payerId === currentUserId;
@@ -554,7 +588,11 @@ function TransactionCard({ tx, currentUserId, incoming, onAction, busy }: { tx: 
       <Avatar name={counterparty} />
       <View style={styles.txTitleWrap}>
         <Text style={styles.txTitle}>
-          {tx.origin === 'REQUEST' ? (outgoingRequest ? 'You requested from' : 'They asked you to pay') : (currentRecordedOffline ? 'You paid' : 'They paid you')}
+          {tx.loanId ? (isPayer ? 'Repayment to' : 'Repayment from')
+            : tx.status === 'CONFIRMED' && !tx.trackedLoan ? (isPayer ? 'Past payment to' : 'Past payment from')
+            : tx.status === 'CONFIRMED' ? (isPayer ? 'You lent to' : 'You borrowed from')
+            : tx.origin === 'REQUEST' ? (outgoingRequest ? 'Asked to borrow from' : 'Loan requested by')
+            : (isPayer ? 'Loan to' : 'Loan from')}
         </Text>
         <Text style={styles.txPerson}>{counterparty}</Text>
       </View>
@@ -592,6 +630,7 @@ function TransactionCard({ tx, currentUserId, incoming, onAction, busy }: { tx: 
         <SmallButton label="Dispute" secondary onPress={() => onAction(tx.id, 'dispute')} disabled={busy} />
       </> : <Text style={styles.waitingText}>Waiting for confirmation</Text>}
     </View>}
+    {children}
     {tx.status === 'DISPUTED' && <Text style={styles.disputedText}>This payment is disputed.</Text>}
   </View>;
 }
@@ -604,7 +643,7 @@ function TransactionRow({ tx, currentUserId }: { tx: Transaction; currentUserId?
       <Text style={styles.txPerson}>{counterparty}</Text>
       <Text style={styles.txMetaText}>
         {tx.status.replace('_', ' ').toLowerCase()} ·{" "}
-        {tx.origin.toLowerCase()}
+        {tx.loanId ? 'repayment' : !tx.trackedLoan ? 'payment' : tx.origin === 'REQUEST' ? 'loan request' : 'loan'}
       </Text>
     </View>
     <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.txAmount, { color: isPayer ? C.red : C.green }]}>

@@ -5,8 +5,9 @@ module.exports = ({ config }) => {
   const enabled = fs.existsSync(file);
   return {
     ...config,
-    android: { ...config.android, ...(enabled ? { googleServicesFile: file } : {}) },
+    icon: "./assets/branding/icon.png",
+    android: { ...config.android, adaptiveIcon: { foregroundImage: "./assets/branding/adaptive-icon.png", backgroundColor: "#ADFA60" }, ...(enabled ? { googleServicesFile: file } : {}) },
     extra: { ...config.extra, pushEnabled: enabled },
-    plugins: [...config.plugins, ['expo-notifications', { color: '#087448', defaultChannel: 'owe' }]],
+    plugins: [...config.plugins, ['expo-notifications', { icon: './assets/branding/notification-icon.png', color: '#087448', defaultChannel: 'owe' }], ['expo-splash-screen', { image: './assets/branding/splash-icon.png', imageWidth: 240, backgroundColor: '#ADFA60' }]],
   };
 };
