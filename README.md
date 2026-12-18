@@ -1,6 +1,10 @@
-# Microloan mobile app
+# Owe mobile app
 
 React Native app built with Expo and TypeScript for the Microloan Spring Boot API.
+
+[Six screen previews](docs/owe-screens.png) · [Home](docs/owe-home-preview.png) · [Balance card states](docs/owe-balance-states.png) · [Account and payment cards](docs/owe-cards.png)
+
+These layout previews use sample data and approximate system fonts.
 
 ## Run during development
 
@@ -36,9 +40,30 @@ Keep USB debugging enabled and the `adb reverse` mapping active when testing the
 
 - Sign in and account creation use `/api/auth`; the access token is stored with Expo SecureStore.
 - The Home screen reads the saved balance snapshot from `/api/balances`. Settlement suggestions come from the backend and show only payments involving the current user.
-- Connection search uses names; the backend's search response does not include email addresses, so sending a connection request asks for the account email separately.
+- Connection requests use the selected account ID. In People, expand a friend to borrow, record a loan, view their history or remove the connection.
+- Tap a recent transaction or an activity notification to see the payment details. Activity groups records by date and can search names, notes, currencies and amounts. Clear the friend filter to see everyone again.
 - Money requests, offline payment records, confirmation, disputes, connection changes, history, and profile edits call their existing backend routes.
-- Only confirmed shared transactions affect displayed balances. Incognito entries are labeled as private.
+- Confirmed shared transactions can offset each other. Private loans contribute to your balance but stay separate from group offsets.
+- Swipe right to report the full suggested amount or tap to enter a partial amount. Shared payments use `POST /api/transactions/settlements` and require one confirmation even across multiple loans or friends. Private repayments stay linked to their original loan. The server reserves pending reports and updates balances on confirmation. Deploy the updated API before distributing this client.
+- **Your turn** in Activity shows the same payment decisions as the opening review sheet. **Later** keeps the actions available on Home. Handled prompts are hidden and marked read using the existing notifications API. Unrelated updates stay visible.
+
+## Optional update reminders
+
+The installed version comes from Expo's `version` in `app.json`. For each Android release, increment `android.versionCode`, update the version in the app and package files, and run `npx expo prebuild --platform android` before building from an existing generated Android directory. Check the generated version name and code before sharing the APK.
+
+By default Owe checks the latest published stable GitHub Release for `GauthamKrishna52/Owe_frontend`. Publish a public release tagged like `v1.2.0` with the signed APK attached. A commit or tag by itself does not trigger an update. A private repository needs an alternative public feed.
+
+For a separate distribution channel, set `EXPO_PUBLIC_RELEASE_URL` at build time to a public HTTPS endpoint returning JSON like this.
+
+```json
+{ "version": "1.2.0", "url": "https://example.org/owe/download" }
+```
+
+Only advertise a version after its download page is available. The banner is optional and appears at most once every seven days per newer version on a device. The update link remains available on Profile. Failed checks leave the app usable. APKs built before this feature need a manual upgrade first.
+
+## Frontend checks
+
+Run `npm test`, `npx tsc --noEmit` and `npx expo lint` from the frontend directory.
 
 ## API URL configuration
 

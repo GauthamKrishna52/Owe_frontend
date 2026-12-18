@@ -8,8 +8,8 @@ let refreshInFlight: Promise<string | null> | null = null;
 export type Profile = { id: string; username: string; name: string; upiId?: string | null; createdAt: string };
 export type Connection = { userId: string; name: string; email: string; upiId?: string | null; connectedAt: string };
 export type ConnectionRequest = { id: string; requesterId: string; requesterName: string; requesterEmail: string; recipientId: string; recipientName: string; recipientEmail: string; status: string; createdAt: string };
-export type Transaction = { loanId?: string | null; trackedLoan?: boolean; id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
-export type SuggestedPayment = { fromUserId: string; fromName: string; toUserId: string; toName: string; amount: number };
+export type Transaction = { settlement?: boolean; loanId?: string | null; trackedLoan?: boolean; id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
+export type SuggestedPayment = { fromUserId: string; fromName: string; toUserId: string; toName: string; amount: number; privatePayment?: boolean; loanId?: string | null };
 export type IncludedTransaction = { transactionId: string; direction: 'PAID' | 'RECEIVED'; counterpartyId: string; counterpartyName: string; amount: number; recordedAt: string };
 export type CurrencyBalance = { currency: string; netAmount: number; totalPaid: number; totalReceived: number; includedTransactions: IncludedTransaction[]; suggestedPayments: SuggestedPayment[] };
 export type Balance = { currentUserId: string; calculatedAt: string; currencies: CurrencyBalance[] };
@@ -31,7 +31,7 @@ export async function send<T>(path: string, options: Options = {}): Promise<T> {
       credentials: 'include',
     });
   } catch {
-    throw new Error(`Could not reach the server at ${API_BASE_URL}. Check that the backend is running and the phone can reach your computer.`);
+    throw new Error('Couldn’t reach Owe. Check your connection and try again.');
   }
   if (response.status === 401 && token && retry && !path.startsWith('/api/auth/')) {
     const fresh = await refreshToken();
@@ -115,6 +115,8 @@ export const api = {
   incomingTransactions: (token: string) => send<Transaction[]>('/api/transactions/requests/incoming', { token }),
   outgoingTransactions: (token: string) => send<Transaction[]>('/api/transactions/requests/outgoing', { token }),
   createTransaction: (token: string, route: 'requests' | 'offline', input: { otherUserEmail: string; amount: number; currency: string; note: string; incognito: boolean }) => send<Transaction>(`/api/transactions/${route}`, { method: 'POST', body: input, token }),
+  settle: (token: string, recipientId: string, currency: string, amount: string) =>
+    send<Transaction>('/api/transactions/settlements', { method: 'POST', body: { recipientId, currency, amount }, token }),
   repay: (token: string, id: string, amount: string) =>
     send<Transaction>(`/api/transactions/${id}/repayments`, { method: 'POST', body: { amount }, token }),
   transactionAction: (token: string, id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => send<Transaction>(`/api/transactions/${id}/${action}`, { method: 'POST', token }),

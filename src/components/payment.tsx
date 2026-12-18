@@ -1,37 +1,44 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, ZoomIn, useReducedMotion } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Connection, api } from '@/lib/api';
 import { FormInput, FormScroll, useKeyboardTop } from './form-scroll';
-import { C, Icon, money, RoundButton } from './owe';
+import { displayDigits } from '@/lib/workflow';
+import { Avatar, C, EmptyState, Icon, money, type PaymentMode, RoundButton, Screen, SearchBox } from './owe';
+import { CardAmount, SummaryCard } from './summary-card';
 
 type Input = Parameters<typeof api.createTransaction>[2];
 type Props = {
-  mode: 'request' | 'offline';
+  mode: PaymentMode;
+  initialPerson?: Connection;
+  initialCurrency?: string;
   people: Connection[];
   close: () => void;
   save: (input: Input) => Promise<boolean>;
   busy: boolean;
 };
 
-export function Payment({ mode, people, close, save, busy }: Props) {
+export function Payment({ mode, initialPerson, initialCurrency, people, close, save, busy }: Props) {
   // Android dialogs can resize independently of the activity's keyboard events.
-  const fullHeight = useRef(0);
+  const fullHeight = useRef({ width: 0, height: 0 });
   const [resized, setResized] = useState(false);
   const typing = useKeyboardTop() !== undefined || resized;
   const noteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [person, select] = useState<Connection>();
+  const [person, select] = useState<Connection | undefined>(initialPerson);
   const [query, search] = useState('');
   const [amount, change] = useState('');
-  const [currency, setCurrency] = useState('INR');
+  const [currency, setCurrency] = useState(initialCurrency ?? 'INR');
   const [note, setNote] = useState('');
   const [privateEntry, toggle] = useState(false);
   const [done, finish] = useState(false);
   const reduced = useReducedMotion();
   const request = mode === 'request';
+  const tone = request ? 'mint' : 'lavender';
+  const accent = request ? C.lime : C.lavender;
+  const { height } = useWindowDimensions();
+  const compact = typing || height < 740;
   const valid = Number(amount) > 0 && /^[A-Z]{3}$/.test(currency);
-  const matches = people.filter(p => (p.name + ' ' + p.email).toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = person ? [] : people.filter(p => (p.name + ' ' + p.email).toLowerCase().includes(query.trim().toLowerCase()));
   const back = () => { if (!busy) { if (person && !done) select(undefined); else close(); } };
   function digit(key: string) {
     Keyboard.dismiss();
@@ -47,25 +54,31 @@ export function Payment({ mode, people, close, save, busy }: Props) {
     if (await save({ otherUserEmail: person.email, amount: Number(amount), currency, note: note.trim(), incognito: privateEntry })) finish(true);
   }
   return <Modal visible animationType={reduced ? 'none' : 'slide'} onRequestClose={back}>
-    <SafeAreaView
+    <Screen
       onLayout={({ nativeEvent: { layout } }) => {
-        fullHeight.current = Math.max(fullHeight.current, layout.height);
-        setResized(fullHeight.current - layout.height > 100);
-      }}
-      style={{ flex: 1, backgroundColor: done ? C.lime : C.white }}>
-      {done ? <Pressable accessibilityRole="button" onPress={close} style={s.success}>
-        <Animated.View entering={ZoomIn.springify().damping(14)} style={s.tick}>
-          <Icon name="check" color={C.lime} size={54} />
-        </Animated.View>
-        <Text style={s.title}>{request ? 'Loan request sent' : 'Loan recorded'}</Text>
-        <Text style={s.detail}>
-          {money(Number(amount), currency)}
-          {request ? ' requested from ' : ' lent to '}
-          {person?.name}
-        </Text>
-        <Text style={s.detail}>Waiting for confirmation · Tap to close</Text>
-      </Pressable> : <>
-        <View style={[s.head, typing && { paddingVertical: 4 }]}>
+        const prev = fullHeight.current;
+        const height = layout.width === prev.width ? Math.max(prev.height, layout.height) : layout.height;
+        fullHeight.current = { width: layout.width, height };
+        setResized(height - layout.height > 100);
+      }}>
+      {done ? <FormScroll contentContainerStyle={s.success}>
+        <Pressable accessibilityRole="button" onPress={close}>
+          <SummaryCard tone={tone} style={s.receipt}>
+            <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(16)} style={[s.tick, { backgroundColor: accent }]}>
+              <Icon name="check" size={36} />
+            </Animated.View>
+            <Text style={[s.title, s.centered]}>{request ? 'Loan request sent' : 'Loan recorded'}</Text>
+            <CardAmount value={money(Number(amount), currency)} size={42} inset={46} />
+            <Text style={[s.bold, s.centered]}>{request ? 'Requested from ' : 'Lent to '}{person?.name}</Text>
+            <View style={s.rule} />
+            <Text style={[s.detail, s.centered]}>
+              {request ? 'Your friend will review your request.' : 'Your friend will confirm they received the money.'}
+            </Text>
+          </SummaryCard>
+          <View style={[s.submit, { backgroundColor: C.deep }]}><Text style={[s.bold, { color: C.white }]}>Done</Text></View>
+        </Pressable>
+      </FormScroll> : <>
+        <View style={[s.head, compact && { paddingVertical: 5 }]}>
           <RoundButton name={person ? 'back' : 'close'} label={person ? 'Change person' : 'Close'} onPress={back} />
           <Text numberOfLines={1} adjustsFontSizeToFit style={[s.bold, { flexShrink: 1 }]}>{request ? 'Borrow money' : 'Lend money'}</Text>
           {typing ? <Pressable accessibilityRole="button" onPress={() => Keyboard.dismiss()} hitSlop={8} style={s.done}>
@@ -74,33 +87,38 @@ export function Payment({ mode, people, close, save, busy }: Props) {
         </View>
         {!person ? <FormScroll key="picker" resetKey={query} contentContainerStyle={s.body}
           header={<View style={s.body}>
-            <Text style={[s.title, typing && { display: "none" }]}>{request ? 'Who will you borrow from?' : 'Who did you lend to?'}</Text>
-            <TextInput
-              style={s.input}
-              placeholder="Search connections" returnKeyType="done"
-              placeholderTextColor={C.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={query}
-              onChangeText={search} />
+            {!typing && <Text style={s.title}>{request ? 'Who will you borrow from?' : 'Who did you lend to?'}</Text>}
+            <SearchBox placeholder="Search connections" value={query} change={search} />
           </View>}>
-          {matches.map(p => <Pressable key={p.userId} style={s.row} onPress={() => { Keyboard.dismiss(); select(p); }}>
-            <Text style={s.initial}>{p.name.charAt(0).toUpperCase()}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={s.bold}>{p.name}</Text>
-              <Text style={s.detail}>{p.email}</Text>
-            </View>
-            <Icon name={request ? 'request' : 'record'} />
-          </Pressable>)}
-          {!matches.length && <Text style={s.detail}>No matching connections.</Text>}
+          {matches.length ? <View style={s.list}>
+            {matches.map((p, index) => <Pressable key={p.userId} accessibilityRole="button"
+              style={({ pressed }) => [s.row, index > 0 && s.divider, pressed && { opacity: 0.6 }]}
+              onPress={() => { Keyboard.dismiss(); select(p); }}>
+              <Avatar name={p.name} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={s.bold}>{p.name}</Text>
+                <Text style={s.detail}>{p.email}</Text>
+              </View>
+              <Icon name="right" color={C.muted} size={18} />
+            </Pressable>)}
+          </View> : <EmptyState icon="search" title="No matching connections" body="Try a different name or email." />}
         </FormScroll> :
-          <FormScroll key="details" contentContainerStyle={[s.body, { flexGrow: 1 }]}>
-            <Animated.View entering={FadeInDown.duration(200)} pointerEvents={busy ? 'none' : 'auto'} style={{ gap: typing ? 6 : 12, flexGrow: 1 }}>
-              <Text numberOfLines={1} style={[s.detail, { textAlign: 'center' }]}>{request ? 'From' : 'To'} {person.name}</Text>
-              <Text adjustsFontSizeToFit numberOfLines={1} style={[s.amount, typing && { fontSize: 32, letterSpacing: 0 }]}>
-                {currency === 'INR' ? '₹' : ''}
-                {amount || '0'}
-              </Text>
+          <FormScroll key="details" contentContainerStyle={[s.body, { flexGrow: 1, gap: compact ? 8 : 14 }]}>
+            <Animated.View entering={reduced ? undefined : FadeInDown.duration(200)} pointerEvents={busy ? 'none' : 'auto'}
+              style={{ gap: compact ? 8 : 14, flexGrow: 1 }}>
+              <SummaryCard tone={tone} style={[s.panel, compact && { paddingVertical: 10, gap: 6 }]}>
+                <Pressable onPress={back} accessibilityRole="button" accessibilityHint="Change person" style={s.recipient}>
+                  <Avatar name={person.name} />
+                  <Text numberOfLines={2} style={[s.bold, s.centered, { flexShrink: 1 }]}>{request ? 'From' : 'To'} {person.name}</Text>
+                  <Icon name="down" color={C.muted} size={18} />
+                </Pressable>
+                <CardAmount
+                  value={(currency === 'INR' ? '₹' : currency ? currency + ' ' : '') + displayDigits(amount)}
+                  size={typing ? 32 : compact ? 44 : 49}
+                  inset={38}
+                />
+                {!typing && <Text style={s.explain}>{request ? 'Your friend will get a request.' : 'Record money you’ve already sent.'}</Text>}
+              </SummaryCard>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <FormInput
                   returnKeyType="next" submitBehavior="submit"
@@ -124,51 +142,66 @@ export function Payment({ mode, people, close, save, busy }: Props) {
                   placeholderTextColor={C.muted} />
               </View>
               {currency.length !== 3 && <Text style={{ color: C.red }}>Enter a three-letter currency code.</Text>}
-              <View style={[s.row, typing && { paddingVertical: 0 }]}>
-                <View style={{ flex: 1 }}>
+              <View style={s.privacy}>
+                <Icon name="lock" color={privateEntry ? C.green : C.muted} size={20} />
+                <View style={{ flex: 1, gap: 2 }}>
                   <Text style={s.bold}>Private record</Text>
-                  {!typing && <Text style={s.detail}>Exclude from shared balances</Text>}
+                  {!typing && <Text style={s.detail}>Settle only with this friend.</Text>}
                 </View>
                 <Switch accessibilityLabel="Private record" value={privateEntry} onValueChange={toggle} trackColor={{ true: C.green }} />
               </View>
-              <View style={{ flex: 1, minHeight: 1 }} />
-              {!typing && ['123', '456', '789', '.0x'].map(row => <View key={row} style={{ flexDirection: 'row', gap: 9 }}>
-                {row.split('').map(k => <Pressable
-                  key={k}
-                  accessibilityRole="button"
-                  accessibilityLabel={k === 'x' ? 'Delete digit' : k}
-                  onPress={() => digit(k === 'x' ? 'delete' : k)}
-                  style={({ pressed }) => [s.key, pressed && { backgroundColor: C.lime, transform: [{ scale: 0.95 }] }]}>
-                  {k === 'x' ? <Icon name="delete" /> : <Text style={{ fontSize: 24, fontWeight: '600', color: C.ink }}>{k}</Text>}
-                </Pressable>)}
-              </View>)}
+              {!typing && <View style={s.deck}>
+                {['123', '456', '789', '.0x'].map(row => <View key={row} style={s.keyRow}>
+                  {row.split('').map(k => <Pressable
+                    key={k}
+                    accessibilityRole="button"
+                    accessibilityLabel={k === 'x' ? 'Delete digit' : k}
+                    onPress={() => digit(k === 'x' ? 'delete' : k)}
+                    style={({ pressed }) => [s.key, compact && { minHeight: 44 }, pressed && { backgroundColor: accent }]}>
+                    {k === 'x' ? <Icon name="delete" /> : <Text style={s.number}>{k}</Text>}
+                  </Pressable>)}
+                </View>)}
+              </View>}
             </Animated.View>
             <Pressable
               accessibilityRole="button"
               disabled={!valid || busy}
               onPress={submit}
-              style={({ pressed }) => [s.submit, { opacity: !valid ? 0.5 : pressed ? 0.75 : 1 }]}>
-              {busy ? <ActivityIndicator color={C.ink} /> : <Text style={s.bold}>{request ? 'Ask to borrow' : 'Record loan'}</Text>}
+              style={({ pressed }) => [s.submit, { backgroundColor: accent, opacity: !valid ? 0.55 : pressed ? 0.75 : 1 }]}>
+              {busy ? <ActivityIndicator color={C.ink} /> : <>
+                <Icon name={request ? 'request' : 'record'} size={20} />
+                <Text style={s.bold}>{request ? 'Ask to borrow' : 'Record loan'}</Text>
+              </>}
             </Pressable>
           </FormScroll>}
       </>}
-    </SafeAreaView>
+    </Screen>
   </Modal>;
 }
 
 const s = StyleSheet.create({
-  done: { paddingHorizontal: 10, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: C.paper, borderRadius: 24 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
-  body: { paddingHorizontal: 22, paddingBottom: 18, gap: 16 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  title: { fontSize: 28, fontWeight: '800', color: C.ink, letterSpacing: -1 },
-  bold: { fontSize: 16, fontWeight: '700', color: C.ink },
-  detail: { fontSize: 14, color: C.muted, lineHeight: 21 },
-  input: { backgroundColor: C.paper, borderRadius: 18, paddingHorizontal: 15, minHeight: 50, color: C.ink, fontSize: 16 },
-  amount: { fontSize: 62, fontWeight: '800', letterSpacing: -2, textAlign: 'center', color: C.ink },
-  key: { flex: 1, minHeight: 54, backgroundColor: C.paper, borderRadius: 26, justifyContent: 'center', alignItems: 'center' },
-  submit: { minHeight: 58, justifyContent: 'center', alignItems: 'center', backgroundColor: C.lime, borderRadius: 30 },
-  initial: { backgroundColor: C.paleGreen, padding: 14, borderRadius: 24, width: 48, textAlign: 'center', fontWeight: '800' },
-  success: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, padding: 22 },
-  tick: { backgroundColor: C.ink, borderRadius: 60, padding: 21 },
+  done: { paddingHorizontal: 10, minHeight: 44, justifyContent: 'center' },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 14 },
+  body: { paddingHorizontal: 20, paddingBottom: 14, gap: 16 },
+  list: { paddingHorizontal: 15, borderRadius: 20, backgroundColor: C.white },
+  divider: { borderTopWidth: 1, borderColor: C.line },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  title: { fontSize: 26, fontWeight: '800', color: C.ink, letterSpacing: -0.8 },
+  bold: { fontSize: 15, fontWeight: '700', color: C.ink },
+  detail: { fontSize: 13, color: C.muted, lineHeight: 18 },
+  panel: { padding: 18, gap: 10 },
+  recipient: { flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center', minHeight: 44 },
+  explain: { textAlign: 'center', fontSize: 13, lineHeight: 18, color: '#45564D' },
+  input: { backgroundColor: C.white, borderRadius: 16, paddingHorizontal: 15, minHeight: 48, color: C.ink, fontSize: 16, borderWidth: 1, borderColor: C.line },
+  privacy: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 5, minHeight: 44 },
+  deck: { flexGrow: 1, maxHeight: 300, padding: 6, backgroundColor: C.white, borderRadius: 24, marginTop: 'auto' },
+  keyRow: { flexDirection: 'row', flexGrow: 1 },
+  key: { flex: 1, minHeight: 52, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+  number: { fontSize: 24, fontWeight: '600', color: C.ink },
+  submit: { minHeight: 54, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center', borderRadius: 28 },
+  success: { flexGrow: 1, justifyContent: 'center', padding: 22 },
+  receipt: { alignItems: 'center', padding: 24, gap: 12, marginBottom: 18 },
+  centered: { textAlign: 'center' },
+  rule: { width: '100%', height: 1, backgroundColor: C.line, marginVertical: 5 },
+  tick: { borderRadius: 36, padding: 15, marginBottom: 5 },
 });

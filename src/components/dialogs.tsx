@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { C, Icon, money } from './owe';
+import { C, column, Icon, money } from './owe';
 
 type Action = { text: string; style?: 'cancel' | 'destructive'; onPress?: (value: string) => unknown };
 type Dialog = { title: string; message?: string; actions: Action[]; limit?: number; currency?: string };
@@ -39,16 +39,25 @@ function Sheet({ dialog, dismiss }: { dialog: Dialog; dismiss: () => void }) {
         style={[s.card, { paddingBottom: Math.max(24, insets.bottom + 12) }]}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14 }}>
           <View style={s.bar} />
-          <View style={[s.badge, { backgroundColor: danger ? C.paleRed : success ? C.lime : C.paleGreen }]}>
-            <Icon name={danger ? 'close' : success ? 'check' : limit !== undefined ? 'record' : actions.length > 1 ? 'Connections' : 'bell'}
+          {limit === undefined && <View style={[s.badge, { backgroundColor: danger ? C.paleRed : success ? C.lime : C.paleGreen }]}>
+            <Icon name={danger ? 'close' : success ? 'check' : actions.length > 1 ? 'Connections' : 'bell'}
               color={danger ? C.red : C.ink} />
-          </View>
+          </View>}
           <Text accessibilityRole="header" style={s.title}>{title}</Text>
           {!!message && <Text style={s.body}>{message}</Text>}
           {limit !== undefined && currency && <>
-            <TextInput accessibilityLabel="Amount repaid" autoFocus keyboardType="decimal-pad" value={value}
-              placeholder="0.00" placeholderTextColor={C.muted} onChangeText={change} style={s.amount} />
-            <Text style={{ color: invalid && value ? C.red : C.muted }}>Enter up to {money(limit, currency)} with at most two decimal places.</Text>
+            <View style={s.entry}>
+              <Text style={s.currency}>{currency === 'INR' ? '₹' : currency}</Text>
+              <TextInput accessibilityLabel="Amount repaid" autoFocus keyboardType="decimal-pad" value={value}
+                placeholder="0.00" placeholderTextColor={C.muted} onChangeText={change} style={s.amount} />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Use full amount, ${money(limit, currency)}`}
+                onPress={() => change(limit.toFixed(2))} style={s.full}>
+                <Text style={s.fullLabel}>Use max</Text>
+              </Pressable>
+            </View>
+            <Text accessibilityLiveRegion="polite" style={{ color: invalid && value ? C.red : C.muted }}>
+              {invalid && value ? `Enter up to ${money(limit, currency)} with at most two decimal places.` : `Maximum ${money(limit, currency)}`}
+            </Text>
           </>}
           <View style={s.actions}>
             {actions.map(action => {
@@ -70,12 +79,16 @@ function Sheet({ dialog, dismiss }: { dialog: Dialog; dismiss: () => void }) {
 
 const s = StyleSheet.create({
   shade: { flex: 1, backgroundColor: 'rgba(18,23,22,0.48)', justifyContent: 'flex-end' },
-  card: { maxHeight: '90%', backgroundColor: C.paper, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 24, paddingTop: 12 },
+  card: { ...column, maxHeight: '90%', backgroundColor: C.paper, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 24, paddingTop: 12 },
   bar: { width: 38, height: 4, backgroundColor: C.line, borderRadius: 2, alignSelf: 'center' },
   badge: { alignSelf: 'flex-start', padding: 13, borderRadius: 18 },
   title: { fontWeight: '800', color: C.ink, fontSize: 25, letterSpacing: -0.7 },
   body: { color: C.muted, fontSize: 16, lineHeight: 23 },
-  amount: { backgroundColor: C.white, padding: 16, fontSize: 26, color: C.ink, borderRadius: 16 },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.white, paddingLeft: 15, paddingRight: 8, borderRadius: 18 },
+  amount: { flex: 1, minHeight: 62, color: C.ink, fontSize: 26, fontWeight: '600' },
+  currency: { fontSize: 18, color: C.muted, fontWeight: '600' },
+  full: { paddingHorizontal: 12, minHeight: 44, backgroundColor: C.paleGreen, borderRadius: 15, justifyContent: 'center' },
+  fullLabel: { color: C.green, fontWeight: '700', fontSize: 13 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  button: { flex: 1, minHeight: 52, padding: 12, borderRadius: 18, justifyContent: 'center' },
+  button: { flex: 1, minHeight: 52, padding: 12, borderRadius: 26, justifyContent: 'center' },
 });

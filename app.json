@@ -2,12 +2,12 @@
   "expo": {
     "name": "Owe",
     "slug": "microloan-mobile",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "scheme": "microloan",
     "userInterfaceStyle": "light",
     "ios": { "supportsTablet": false },
-    "android": { "softwareKeyboardLayoutMode": "resize", "package": "com.gautham.microloan" },
+    "android": { "versionCode": 2, "softwareKeyboardLayoutMode": "resize", "package": "com.gautham.microloan" },
     "plugins": [
       "expo-router",
       "expo-secure-store",

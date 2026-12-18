@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { Keyboard, Platform, ScrollView, TextInput, View, type KeyboardEvent, type ScrollViewProps } from 'react-native';
 
 export function useKeyboardTop() {
-  const [top, setTop] = useState(() => Keyboard.metrics()?.screenY);
+  const [top, setTop] = useState(() => Keyboard.metrics?.()?.screenY);
   useEffect(() => {
     const show = (event: KeyboardEvent) => setTop(event.endCoordinates.screenY);
     const hide = () => setTop(undefined);
@@ -47,7 +47,7 @@ export function FormScroll({ children, header, resetKey, ...props }: Props) {
 
   // Android often resizes the window itself. Only reserve the remaining covered area.
   const resize = useCallback(() => {
-    if (keyboardTop === undefined) { setOverlap(0); return; }
+    if (keyboardTop === undefined) return;
     frame.current?.measureInWindow((_, y, _width, height) => {
       setOverlap(Math.max(0, Math.min(height, y + height - keyboardTop)));
     });
@@ -57,11 +57,11 @@ export function FormScroll({ children, header, resetKey, ...props }: Props) {
   const reveal = useCallback(() => {
     if (pending.current !== undefined) cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
-      const input = TextInput.State.currentlyFocusedInput();
+      const input = TextInput.State.currentlyFocusedInput?.();
       if (!input || input !== focused.current) return;
       viewport.current?.measureInWindow((_, y, _width, height) => {
         input.measureInWindow((_x, fieldY, _w, fieldHeight) => {
-          if (!height || !fieldHeight || input !== TextInput.State.currentlyFocusedInput()) return;
+          if (!height || !fieldHeight || input !== TextInput.State.currentlyFocusedInput?.()) return;
           const delta = scrollDelta(fieldY - y, fieldHeight, height);
           if (Math.abs(delta) > 1) scroll.current?.scrollTo({ y: Math.max(0, offset.current + delta), animated: false });
         });
@@ -69,7 +69,7 @@ export function FormScroll({ children, header, resetKey, ...props }: Props) {
     });
   }, []);
   const onFieldFocus = useCallback(() => {
-    focused.current = TextInput.State.currentlyFocusedInput();
+    focused.current = TextInput.State.currentlyFocusedInput?.();
     reveal();
   }, [reveal]);
   useLayoutEffect(() => {
