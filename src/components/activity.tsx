@@ -136,11 +136,11 @@ function DecisionButtons({ tx, currentUserId, onAction, busy }: Entry & Decision
       <Text style={[s.buttonLabel, secondary && { color: C.ink }]}>{label}</Text>
     </Pressable>;
   return <>
-    {tx.status === 'REPORTED_PAID' && <Text style={s.caption}>Only confirm if you received the money.</Text>}
+    {tx.status === 'REPORTED_PAID' && <Text style={s.caption}>Only confirm if you {tx.payerId === currentUserId ? 'sent' : 'received'} the money.</Text>}
     <View style={s.buttons}>
-      {tx.status === 'REQUESTED' ? <>{button('accept', 'Accept')}{button('decline', 'Decline', true)}</> :
+      {tx.status === 'REQUESTED' ? <>{button('report-paid', 'I’ve paid')}{button('decline', 'Decline', true)}</> :
         tx.status === 'ACCEPTED' ? button('report-paid', 'I’ve sent the money') :
-          <>{button('confirm', 'Confirm receipt')}{button('dispute', 'Dispute', true)}</>}
+          <>{button('confirm', tx.payerId === currentUserId ? 'Confirm payment' : 'Confirm receipt')}{button('dispute', 'Dispute', true)}</>}
     </View>
   </>;
 }
@@ -180,7 +180,7 @@ export function TransactionDetails({ tx, currentUserId, onAction, busy, close }:
   const waiting = !needsResponse(tx, currentUserId) && (
     tx.status === 'REQUESTED' ? 'Waiting for their response.' :
     tx.status === 'ACCEPTED' ? 'Waiting for them to send the money.' :
-    tx.status === 'REPORTED_PAID' ? 'Waiting for them to confirm receipt.' : '');
+    tx.status === 'REPORTED_PAID' ? 'Waiting for them to confirm the payment.' : '');
   return <Modal transparent statusBarTranslucent animationType={reduced ? 'none' : 'fade'} onRequestClose={close}>
     <View style={s.shade}>
       <Pressable accessibilityLabel="Dismiss" onPress={close} style={StyleSheet.absoluteFill} />
@@ -205,7 +205,8 @@ export function TransactionDetails({ tx, currentUserId, onAction, busy, close }:
               <Text style={[s.status, { color }]}>{statusLabels[tx.status]}</Text>
             </View>
             <View style={s.detailDivider} />
-            <Text style={s.label}>{fullDate.format(created)} · {time}</Text>
+            <Text style={s.label}>{tx.importSource ? 'Created ' : ''}{fullDate.format(created)} · {time}</Text>
+            {!!tx.importSource && <Text style={s.caption}>Imported from screenshot{tx.paymentDate ? ' · Paid on ' + tx.paymentDate : ''}</Text>}
             <Text style={s.caption}>{tx.visibility === 'INCOGNITO' ? 'Private record' : 'Shared record'} · {tx.currency}</Text>
             {!!tx.note && <Text selectable style={s.note}>{tx.note}</Text>}
             {!!waiting && <Text style={s.caption}>{waiting}</Text>}

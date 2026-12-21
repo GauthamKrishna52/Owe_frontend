@@ -1,3 +1,4 @@
+import type { PaymentInput, Preview, Source, submission } from "./receipt";
 import * as SecureStore from 'expo-secure-store';
 
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8080';
@@ -8,13 +9,13 @@ let refreshInFlight: Promise<string | null> | null = null;
 export type Profile = { id: string; username: string; name: string; upiId?: string | null; createdAt: string };
 export type Connection = { userId: string; name: string; email: string; upiId?: string | null; connectedAt: string };
 export type ConnectionRequest = { id: string; requesterId: string; requesterName: string; requesterEmail: string; recipientId: string; recipientName: string; recipientEmail: string; status: string; createdAt: string };
-export type Transaction = { settlement?: boolean; loanId?: string | null; trackedLoan?: boolean; id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
+export type Transaction = { importSource?: Source | null; paymentDate?: string | null; confirmationUserId?: string | null; settlement?: boolean; loanId?: string | null; trackedLoan?: boolean; id: string; payerId: string; payerName: string; payerEmail: string; recipientId: string; recipientName: string; recipientEmail: string; amount: number; currency: string; note?: string; visibility: 'SHARED' | 'INCOGNITO'; origin: 'REQUEST' | 'OFFLINE'; status: 'REQUESTED' | 'ACCEPTED' | 'REPORTED_PAID' | 'CONFIRMED' | 'DECLINED' | 'DISPUTED'; createdAt: string };
 export type SuggestedPayment = { fromUserId: string; fromName: string; toUserId: string; toName: string; amount: number; privatePayment?: boolean; loanId?: string | null };
 export type IncludedTransaction = { transactionId: string; direction: 'PAID' | 'RECEIVED'; counterpartyId: string; counterpartyName: string; amount: number; recordedAt: string };
 export type CurrencyBalance = { currency: string; netAmount: number; totalPaid: number; totalReceived: number; includedTransactions: IncludedTransaction[]; suggestedPayments: SuggestedPayment[] };
 export type Balance = { currentUserId: string; calculatedAt: string; currencies: CurrencyBalance[] };
 
-type Options = { method?: string; body?: unknown; token?: string | null; retry?: boolean };
+type Options = { signal?: AbortSignal; method?: string; body?: unknown; token?: string | null; retry?: boolean };
 
 export async function send<T>(path: string, options: Options = {}): Promise<T> {
   const { method = 'GET', body, token, retry = true } = options;
@@ -29,11 +30,12 @@ export async function send<T>(path: string, options: Options = {}): Promise<T> {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'include',
+      signal: options.signal,
     });
   } catch {
     throw new Error('Couldn’t reach Owe. Check your connection and try again.');
   }
-  if (response.status === 401 && token && retry && !path.startsWith('/api/auth/')) {
+  if (!options.signal?.aborted && response.status === 401 && token && retry && !path.startsWith('/api/auth/')) {
     const fresh = await refreshToken();
     if (fresh) return send<T>(path, { ...options, token: fresh, retry: false });
   }
@@ -43,7 +45,7 @@ export async function send<T>(path: string, options: Options = {}): Promise<T> {
       const data = await response.json();
       message = data.message ?? data.error ?? data.detail ?? (typeof data === 'string' ? data : message);
     } catch { /* retain status message */ }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   if (response.status === 204) return undefined as T;
   const text = await response.text();
@@ -100,7 +102,20 @@ export async function logout(token: string) {
   } finally { await clearToken(); }
 }
 
+export type PhoneSettings = { lastFour: string | null; discoverable: boolean; verified: boolean };
+export type ContactMatch = Pick<Profile, 'id' | 'username' | 'name'> & { index: number; verified: boolean };
+
 export const api = {
+  previewImport: (token: string, body: PaymentInput, signal?: AbortSignal) => send<Preview>('/api/transactions/import/preview', { method: 'POST', token, body, signal }),
+  submitImport: (token: string, body: ReturnType<typeof submission>) => send<Transaction>('/api/transactions/import', { method: 'POST', token, body }),
+  phone: (token: string) => send<PhoneSettings>('/api/users/phone', { token }),
+  savePhone: (token: string, phoneNumber: string, discoverable: boolean) =>
+    send<PhoneSettings>('/api/users/phone', { token, method: 'PUT', body: { phoneNumber, discoverable } }),
+  removePhone: (token: string) => send<void>('/api/users/phone', { token, method: 'DELETE' }),
+  visibility: (token: string, discoverable: boolean) =>
+    send<PhoneSettings>('/api/users/discoverability', { token, method: 'PATCH', body: { discoverable } }),
+  matchContacts: (token: string, phoneNumbers: string[], signal: AbortSignal) =>
+    send<ContactMatch[]>('/api/users/contacts/match', { token, signal, method: 'POST', body: { phoneNumbers } }),
   profile: (token: string) => send<Profile>('/api/users/me', { token }),
   updateProfile: (token: string, name: string, upiId: string | null) => send<Profile>('/api/users/me', { method: 'PUT', body: { name, upiId }, token }),
   searchUsers: (token: string, q: string) => send<Profile[]>(`/api/users/search?q=${encodeURIComponent(q)}`, { token }),
@@ -119,5 +134,5 @@ export const api = {
     send<Transaction>('/api/transactions/settlements', { method: 'POST', body: { recipientId, currency, amount }, token }),
   repay: (token: string, id: string, amount: string) =>
     send<Transaction>(`/api/transactions/${id}/repayments`, { method: 'POST', body: { amount }, token }),
-  transactionAction: (token: string, id: string, action: 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute') => send<Transaction>(`/api/transactions/${id}/${action}`, { method: 'POST', token }),
+  transactionAction: (token: string, id: string, action: 'decline' | 'report-paid' | 'confirm' | 'dispute') => send<Transaction>(`/api/transactions/${id}/${action}`, { method: 'POST', token }),
 };

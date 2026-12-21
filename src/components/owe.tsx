@@ -9,6 +9,7 @@ export const C = {
   red: '#B33A31', paleRed: '#FFE6E1', blue: '#514799', paleBlue: '#ECE9FF',
 };
 const icons = {
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
   equal: { ios: 'equal', android: 'drag_handle', web: 'drag_handle' },
   right: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },

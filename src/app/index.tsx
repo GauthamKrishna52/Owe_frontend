@@ -1,9 +1,11 @@
+import { normalizePhone, searchSaved, type Person } from '@/lib/contacts';
+import { useDiscovery, errorText, type Discovery } from '@/lib/use-discovery';
 import { DialogProvider, useDialog } from '@/components/dialogs';
 import { Inbox, unregisterPush } from '@/components/inbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Keyboard, Modal, Pressable,
-  RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Pressable,
+  RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
@@ -18,10 +20,11 @@ import { FormInput, FormScroll, useKeyboardTop } from '@/components/form-scroll'
 import { ActivityTab, TransactionCard, TransactionDetails, TransactionRow } from '@/components/activity';
 import { SummaryCard } from '@/components/summary-card';
 import { BalanceCard } from '@/components/balance-card';
-import { Avatar, Brand, C, column, EmptyState, Icon, LoanActions, type PaymentMode, Screen, SearchBox, Skeleton } from '@/components/owe';
+import { Avatar, Brand, C, column, EmptyState, Icon, LoanActions, type PaymentMode, RoundButton, Screen, SearchBox, Skeleton } from '@/components/owe';
 import { needsResponse, suggestions, type Repayment, type TransactionAction } from '@/lib/workflow';
 import { Settlement } from '@/components/settlement';
 import { UpdateBanner, useRelease, version } from '@/components/update';
+import { useReceipt } from '@/lib/use-receipt';
 import { Payment } from '@/components/payment';
 
 type Tab = 'Home' | 'Connections' | 'Activity' | 'Profile';
@@ -50,7 +53,17 @@ function AccountScreen() {
   const tab = page && tabs.includes(page) ? page : 'Home';
   const [friend, filterByFriend] = useState<Connection>();
   const [details, setDetails] = useState<string>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (tab !== 'Profile' || !settingsOpen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSettingsOpen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [tab, settingsOpen]);
   const setTab = (page: Tab, person?: Connection) => {
+    setSettingsOpen(false);
     Keyboard.dismiss();
     filterByFriend(person);
     router.setParams({ page });
@@ -73,10 +86,18 @@ function AccountScreen() {
   const [modal, setModal] = useState<PaymentStart | null>(null);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [searchStatus, setSearchStatus] = useState('');
+  const discovery = useDiscovery(token, data.profile?.id, tab === 'Connections');
+  const scanner = useReceipt(!!token && !!data.profile && !modal && !details && !inboxOpen && !busy);
+  const clearScan = scanner.close;
+  const [globalSearch, setGlobalSearch] = useState(false);
+  const saved = searchSaved(discovery.people, query);
+  const localOnly = (saved.length > 0 || discovery.state === 'loading') && !globalSearch;
   const [retry, again] = useState(0);
   const reset = useCallback(() => {
     sequence.current++;
     setToken(null);
+    clearScan();
+    setSettingsOpen(false);
     setScreen('auth');
     setData(EMPTY);
     setReview(false);
@@ -91,7 +112,7 @@ function AccountScreen() {
     setResults([]);
     setRefreshing(false);
     setLoading(false);
-  }, []);
+  }, [clearScan]);
 
   const load = useCallback(async (activeToken: string, spinner = false, opening = false) => {
     const id = ++sequence.current;
@@ -144,7 +165,7 @@ function AccountScreen() {
 
   useEffect(() => {
     const term = query.trim();
-    if (tab !== 'Connections' || !token || !term) return;
+    if (localOnly || tab !== 'Connections' || !token || !term) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -153,10 +174,10 @@ function AccountScreen() {
       } catch { if (active) setSearchStatus('Search unavailable. Tap to retry.'); }
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [token, query, tab, retry]);
+  }, [token, query, tab, retry, localOnly]);
 
   function search(value: string) {
-    setQuery(value); setResults([]); setSearchStatus(value.trim() ? 'Searching…' : '');
+    setGlobalSearch(false); setQuery(value); setResults([]); setSearchStatus(value.trim() ? 'Searching…' : '');
     again(n => n + 1);
   }
 
@@ -226,7 +247,7 @@ function AccountScreen() {
       return false;
     } finally { lock.current = false; setBusy(false); }
   };
-  const sendConnection = (user: Profile) => showDialog('Send connection request?', `Send a request to ${user.name} (@${user.username})?`, [
+  const sendConnection = (user: Person) => showDialog('Send connection request?', `Send a request to ${user.name} (@${user.username})?`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Send request', onPress: () => withAction(() => api.sendConnection(token!, user.id), 'Connection request sent.') },
   ]);
@@ -281,40 +302,53 @@ function AccountScreen() {
   </SafeAreaView>;
 
   const currentId = data.profile.id;
+  const showHomeBar = tab === 'Home' && !typing;
   const payments = data.history.filter(tx => needsResponse(tx, currentId));
   const count = payments.length + data.incomingConnections.length;
   const selected = details ? data.history.find(tx => tx.id === details) : undefined;
-  const reviewing = review && count > 0 && !modal && !inboxOpen && !typing && !selected;
+  const reviewing = !scanner.pending && review && count > 0 && !modal && !inboxOpen && !typing && !selected;
   return <Screen>
-    <View style={[styles.topbar, typing && styles.hidden]}>
-      <Brand name={data.profile.name} />
-      <Inbox key={currentId} token={token} userId={currentId} history={data.history} incoming={data.incomingConnections}
+    {/* Keep notification listeners mounted when switching tabs. */}
+    <View pointerEvents="box-none" style={showHomeBar ? styles.topbar : styles.notificationOverlay}>
+      {showHomeBar && <Brand name={data.profile.name} />}
+      <Inbox key={currentId} showBell={showHomeBar} token={token} userId={currentId} history={data.history} incoming={data.incomingConnections}
         go={(page, id) => {
           setReview(false);
           setDetails(page === 'Activity' ? id : undefined);
           if (page === 'Connections') search('');
           setTab(page);
         }} refresh={refresh} onOpen={setInboxOpen} />
-      <Pressable accessibilityRole="button" hitSlop={4} accessibilityLabel="Open profile" onPress={() => setTab('Profile')}>
+      {showHomeBar && <Pressable accessibilityRole="button" hitSlop={4} accessibilityLabel="Open profile" onPress={() => setTab('Profile')}>
         <Avatar name={data.profile.name} />
-      </Pressable>
+      </Pressable>}
     </View>
-    {update.remind && !reviewing && !selected && !modal && !typing && !inboxOpen && <UpdateBanner update={update} />}
+    {showHomeBar && update.remind && !reviewing && !selected && !modal && !inboxOpen && <UpdateBanner update={update} />}
     <FormScroll
-      key={tab}
+      key={tab === 'Profile' && settingsOpen ? 'Settings' : tab}
       resetKey={tab === 'Connections' ? query : undefined}
       header={tab === 'Connections' ? <PeopleSearch query={query} setQuery={search} typing={typing} /> : undefined}
       contentContainerStyle={styles.scrollContent}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green} />}>
       <Animated.View entering={reduced ? undefined : FadeInDown.duration(200)}>
-        {tab === 'Home' && <HomeTab data={data} go={setTab} openModal={setModal} record={record} busy={busy || refreshing}
+        {tab === 'Home' && discovery.phone && !discovery.phone.lastFour && !discovery.dismissed &&
+          <View style={[styles.infoCard, { marginBottom: 16 }]}>
+            <Text style={styles.infoTitle}>Let friends find you on Owe</Text>
+            <Text style={styles.infoText}>Add your number and choose whether friends can find you by phone.</Text>
+            <View style={styles.infoRow}>
+              <SmallButton secondary wide label="Not now" onPress={discovery.hide} />
+              <SmallButton wide label="Add number" onPress={() => { discovery.hide(); setTab('Profile'); setSettingsOpen(true); }} />
+            </View>
+          </View>}
+        {tab === 'Home' && <HomeTab scanner={scanner} data={data} go={setTab} openModal={setModal} record={record} busy={busy || refreshing}
           openEntry={openEntry} count={count} review={() => setReview(true)} />}
         {tab === 'Connections' && <ConnectionsTab
           data={data}
           query={query}
           setQuery={search}
-          results={results}
-          message={searchStatus}
+          discovery={discovery}
+          results={localOnly ? saved : [...saved, ...results.filter(p => !saved.some(s => s.id === p.id))]}
+          searchAll={localOnly ? () => { setGlobalSearch(true); setSearchStatus('Searching…'); } : undefined}
+          message={localOnly || (saved.length && searchStatus === 'No matching people.') ? '' : searchStatus}
           onSend={sendConnection}
           onRespond={respondConnection}
           onRemove={removeConnection}
@@ -323,7 +357,7 @@ function AccountScreen() {
           busy={busy} />}
         {tab === 'Activity' && <ActivityTab currentUserId={currentId} history={data.history}
           friend={friend} clearFriend={() => filterByFriend(undefined)} open={openEntry} onAction={transactionAction} busy={busy} />}
-        {tab === 'Profile' && <ProfileTab
+        {tab === 'Profile' && <ProfileTab discovery={discovery} settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen}
           data={data}
           update={update}
           name={profileName}
@@ -368,6 +402,10 @@ function AccountScreen() {
     </ReviewSheet>}
     {selected && !modal && !inboxOpen && <TransactionDetails tx={selected} currentUserId={currentId} busy={busy}
       onAction={transactionAction} close={() => setDetails(undefined)} />}
+    {scanner.pending && !modal && !inboxOpen && !selected && <Payment key={currentId} mode="import"
+      people={data.connections} contacts={discovery.people} close={clearScan}
+      context={{ scan: scanner.pending, token, history: data.history, refresh,
+        findFriends: () => { clearScan(); setTab('Connections'); } }} />}
     {modal && <Payment
       mode={modal.mode}
       initialPerson={modal.person}
@@ -446,15 +484,15 @@ function AuthView({ update, mode, setMode, name, setName, username, setUsername,
   </Screen>;
 }
 
-function HomeTab({ data, go, openModal, openEntry, record, busy, count, review }: {
-  data: Snapshot; go: (tab: Tab) => void; openModal: (start: PaymentStart) => void; openEntry: (id: string) => void;
+function HomeTab({ scanner, data, go, openModal, openEntry, record, busy, count, review }: {
+  scanner: ReturnType<typeof useReceipt>; data: Snapshot; go: (tab: Tab) => void; openModal: (start: PaymentStart) => void; openEntry: (id: string) => void;
   record: (payment: Repayment, amount: string) => Promise<boolean>; busy: boolean; count: number; review: () => void;
 }) {
   const showDialog = useDialog();
   const balances = data.balance?.currencies ?? [];
   const [currency, choose] = useState('');
   const item = balances.find(b => b.currency === currency) ?? balances[0];
-  const waiting = data.history.filter(tx => (tx.loanId || tx.settlement) && tx.status === 'REPORTED_PAID' && tx.payerId === data.profile?.id && tx.currency === item?.currency);
+  const waiting = data.history.filter(tx => (tx.loanId || tx.settlement) && tx.status === 'REPORTED_PAID' && !needsResponse(tx, data.profile!.id) && tx.currency === item?.currency);
   const rows = item ? suggestions(item, data.profile!.id) : [];
   const canRecord = rows.some(row => row.repayment);
   const startPayment = (mode: PaymentMode) => {
@@ -473,6 +511,12 @@ function HomeTab({ data, go, openModal, openEntry, record, busy, count, review }
     </ScrollView>}
     <BalanceCard item={item} />
     <View style={styles.quickActions}><LoanActions start={startPayment} /></View>
+    {scanner.available && <Pressable accessibilityRole="button" disabled={scanner.picking || busy}
+      onPress={scanner.pick} style={styles.noticeCard}>
+      <Icon name="receipt" color={C.green} size={21} />
+      <Text style={[styles.personInfo, styles.noticeTitle]}>{scanner.picking ? 'Reading screenshot…' : 'Import payment screenshot'}</Text>
+      <Icon name="forward" size={17} color={C.green} />
+    </Pressable>}
     {count > 0 && <Pressable accessibilityRole="button" onPress={review} style={styles.noticeCard}>
       <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>
       <Text style={[styles.personInfo, styles.noticeTitle]}>{count === 1 ? 'Update to review' : 'Updates to review'}</Text>
@@ -515,18 +559,24 @@ function PeopleSearch({ query, setQuery, typing }: { query: string; setQuery: (v
 }
 
 type PeopleProps = {
-  data: Snapshot; query: string; setQuery: (v: string) => void; results: Profile[]; message: string;
-  onSend: (user: Profile) => void; onRespond: (id: string, accept: boolean) => void;
+  data: Snapshot; query: string; setQuery: (v: string) => void; results: Person[]; message: string; discovery: Discovery; searchAll?: () => void;
+  onSend: (user: Person) => void; onRespond: (id: string, accept: boolean) => void;
   onRemove: (id: string, name: string) => void; busy: boolean;
   start: (mode: PaymentMode, person: Connection) => void; viewHistory: (person: Connection) => void;
 };
 
-function ConnectionsTab({ data, query, setQuery, results, message, onSend, onRespond, onRemove, busy, start, viewHistory }: PeopleProps) {
+function ConnectionsTab({ discovery, searchAll, data, query, setQuery, results, message, onSend, onRespond, onRemove, busy, start, viewHistory }: PeopleProps) {
   const [expanded, expand] = useState<string>();
   const reduced = useReducedMotion();
   const movement = reduced ? undefined : LinearTransition.duration(180);
+  const [showAll, setShowAll] = useState(false);
+  const matches = new Map(discovery.people.map(p => [p.id, p]));
+  const connectedIds = new Set([...data.connections.map(p => p.userId), ...data.incomingConnections.map(r => r.requesterId),
+    ...data.outgoingConnections.map(r => r.recipientId), data.profile?.id]);
+  const suggested = discovery.people.filter(p => !connectedIds.has(p.id));
   const personRow = (person: Connection, username?: string) => {
     const open = person.userId === expanded;
+    const match = matches.get(person.userId);
     return <Animated.View key={person.userId} layout={movement} style={[styles.friend, open && styles.friendOpen]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
         accessibilityHint="Show loan actions and history"
@@ -534,8 +584,8 @@ function ConnectionsTab({ data, query, setQuery, results, message, onSend, onRes
         style={({ pressed }) => [styles.personRow, pressed && { opacity: 0.6 }]}>
         <Avatar name={person.name} />
         <View style={styles.personInfo}>
-          <Text style={styles.personName} numberOfLines={open ? undefined : 1}>{person.name}</Text>
-          <Text style={styles.personEmail} numberOfLines={open ? undefined : 1}>{username && !open ? '@' + username : person.email}</Text>
+          <Text style={styles.personName} numberOfLines={open ? undefined : 1}>{match?.alias || person.name}</Text>
+          <Text style={styles.personEmail} numberOfLines={open ? undefined : 1}>{match?.alias ? person.name + ' · @' + match.username : username && !open ? '@' + username : person.email}</Text>
         </View>
         <Icon name={open ? 'up' : 'down'} size={20} color={C.muted} />
       </Pressable>
@@ -555,32 +605,44 @@ function ConnectionsTab({ data, query, setQuery, results, message, onSend, onRes
       </Animated.View>}
     </Animated.View>;
   };
+  const resultRow = (person: Person) => {
+    const connected = data.connections.find(p => p.userId === person.id);
+    if (connected) return personRow(connected, person.username);
+    const incoming = data.incomingConnections.find(r => r.requesterId === person.id);
+    if (incoming) return <ConnectionCard key={incoming.id} req={incoming} onRespond={onRespond} busy={busy} />;
+    const state = person.id === data.profile?.id ? 'You' : data.outgoingConnections.some(r => r.recipientId === person.id) ? 'Sent' : '';
+    return <View key={person.id} style={styles.personRow}>
+      <Avatar name={person.name} />
+      <View style={styles.personInfo}>
+        <Text style={styles.personName}>{person.alias || person.name}</Text>
+        <Text style={styles.personEmail}>{person.alias && person.name + ' · '}@{person.username}</Text>
+      </View>
+      {state ? <Text style={styles.pendingText}>{state}</Text> : <SmallButton label="Connect" disabled={busy} onPress={() => onSend(person)} />}
+    </View>;
+  };
   if (query.trim()) return <View style={{ marginTop: 12 }}>
     {message === 'Searching…' ? <ActivityIndicator style={{ marginVertical: 15 }} color={C.green} accessibilityLabel={message} /> :
       message && <Pressable accessibilityRole={message.includes('retry') ? 'button' : undefined}
         disabled={!message.includes('retry')} onPress={() => setQuery(query)}>
         <EmptyState icon="search" title={message} body={message.includes('retry') ? undefined : 'Try another name, username or email.'} />
       </Pressable>}
-    {results.map(person => {
-      const connected = data.connections.find(p => p.userId === person.id);
-      if (connected) return personRow(connected, person.username);
-      const incoming = data.incomingConnections.find(r => r.requesterId === person.id);
-      if (incoming) return <ConnectionCard key={incoming.id} req={incoming} onRespond={onRespond} busy={busy} />;
-      const state = person.id === data.profile?.id ? 'You' : data.outgoingConnections.some(r => r.recipientId === person.id) ? 'Sent' : '';
-      return <View key={person.id} style={styles.personRow}>
-        <Avatar name={person.name} />
-        <View style={styles.personInfo}>
-          <Text style={styles.personName}>{person.name}</Text>
-          <Text style={styles.personEmail}>@{person.username}</Text>
-        </View>
-        {state ? <Text style={styles.pendingText}>{state}</Text> : <SmallButton label="Connect" disabled={busy} onPress={() => onSend(person)} />}
-      </View>;
-    })}
+    {discovery.state === 'loading' && searchAll && <Text style={styles.infoText}>Checking your contacts…</Text>}
+    {results.map(resultRow)}
+    {searchAll && <SmallButton secondary label="Search all of Owe" onPress={searchAll} />}
+
   </View>;
   return <View>
     {!!data.incomingConnections.length && <>
       <SectionHeading title="Incoming requests" count={data.incomingConnections.length} />
       {data.incomingConnections.map(req => <ConnectionCard key={req.id} req={req} onRespond={onRespond} busy={busy} />)}
+    </>}
+    {discovery.available && <>
+      <SectionHeading title="From your contacts" action={discovery.state === 'ready' ? 'Refresh' : undefined} onAction={discovery.refresh} />
+      {discovery.state === 'ready' ? <>
+        <Text style={styles.infoText}>{suggested.length ? 'Numbers are unverified. Check the Owe username before connecting.' : 'No new matches. You can still search above.'}</Text>
+        {(showAll ? suggested : suggested.slice(0, 3)).map(resultRow)}
+        {suggested.length > 3 && <SmallButton secondary label={showAll ? 'Show less' : 'See all (' + suggested.length + ')'} onPress={() => setShowAll(!showAll)} />}
+      </> : <ContactControl discovery={discovery} />}
     </>}
     <SectionHeading title="Your connections" count={data.connections.length} />
     {data.connections.map(person => personRow(person))}
@@ -642,14 +704,88 @@ function ConnectionCard({ req, onRespond, busy }: {
 }
 
 const explanations = [
-  { icon: 'check', title: 'Confirmed payments', body: 'Owe records payments you make elsewhere. Your balance updates when the recipient confirms.', bg: C.paleGreen, color: C.green },
+  { icon: 'check', title: 'Confirmed payments', body: 'Owe records payments you make elsewhere. Your balance updates when the other person confirms.', bg: C.paleGreen, color: C.green },
   { icon: 'Connections', title: 'Shared loans', body: 'Loans can cancel each other out across friends, so you may need fewer payments.', bg: C.paleBlue, color: C.blue },
   { icon: 'lock', title: 'Private loans', body: 'Only you and your friend see these. You settle them directly with each other.', bg: '#FFE6C6', color: '#80450E' },
 ] as const;
 
-function ProfileTab({ data, name, setName, busy, onSave, onLogout, update }: {
+function ContactControl({ discovery: d }: { discovery: Discovery }) {
+  const blocked = d.state === 'blocked';
+  const failed = d.state === 'error';
+  return <View style={styles.infoCard}>
+    <Text style={styles.infoText}>{blocked ? 'Allow Contacts in device settings to find friends.' :
+      failed ? d.error : d.state === 'loading' ? 'Checking your contacts…' :
+      d.state === 'ready' ? 'Matching is on for this device. Turning it off clears saved names from Owe.' :
+      'Find friends by the names you saved. Only phone numbers are sent for matching.'}</Text>
+    {d.state === 'off' && <SmallButton label="Find friends" onPress={d.enable} />}
+    {blocked && <SmallButton label="Open settings" onPress={d.settings} />}
+    {failed && <SmallButton label="Try again" onPress={d.enable} />}
+    {d.state !== 'off' && <SmallButton secondary label="Stop matching" onPress={d.stop} />}
+  </View>;
+}
+
+function PhoneCard({ discovery: d }: { discovery: Discovery }) {
+  const dialog = useDialog();
+  const [draft, edit] = useState<string | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const phone = d.phone;
+  const hasNumber = !!phone?.lastFour;
+  const editing = draft !== null || !hasNumber;
+  async function change(action: 'save' | 'remove' | 'toggle') {
+    if (!d.token || saving || !phone) return;
+    const number = normalizePhone(draft ?? '');
+    if (action === 'save' && !number) {
+      dialog('Check your number', 'Enter a 10-digit Indian mobile number or include the country code, such as +44.');
+      return;
+    }
+    Keyboard.dismiss();
+    setSaving(true);
+    try {
+      const token = d.token;
+      await d.savePhone(async () => {
+        if (action === 'remove') {
+          await api.removePhone(token);
+          return { lastFour: null, discoverable: false, verified: false };
+        }
+        return action === 'toggle' ? api.visibility(token, !phone.discoverable)
+          : api.savePhone(token, number!, visible);
+      });
+      edit(null); setVisible(false);
+    } catch (e) { dialog('Couldn’t update your number', errorText(e)); }
+    finally { setSaving(false); }
+  }
+  return <>
+    <SectionHeading title="Phone number" action={hasNumber && !saving ? editing ? 'Cancel' : 'Change' : undefined}
+      onAction={() => { edit(editing ? null : ''); setVisible(false); }} />
+    <View style={styles.infoCard}>
+      {phone === undefined ? <ActivityIndicator color={C.green} /> : phone === null ?
+        <SmallButton secondary label="Retry phone settings" onPress={d.loadPhone} /> : <>
+        {editing ? <Field label={hasNumber ? 'New mobile number' : 'Mobile number (optional)'} placeholder="98765 43210"
+          value={draft ?? ''} keyboardType="phone-pad" autoComplete="tel" maxLength={40} editable={!saving} onChangeText={edit} /> :
+          <Text style={styles.infoTitle}>•••• ••{phone.lastFour} · Unverified</Text>}
+        <View style={styles.infoRow}>
+          <View style={styles.personInfo}>
+            <Text style={styles.infoTitle}>Let friends find me</Text>
+            <Text style={styles.infoText}>People with your number can find your Owe profile. Numbers aren’t verified yet.</Text>
+          </View>
+          <Switch accessibilityLabel="Let friends find me by phone" disabled={saving} trackColor={{ true: C.green }}
+            value={editing ? visible : phone.discoverable} onValueChange={editing ? setVisible : () => change('toggle')} />
+        </View>
+        {editing ? <PrimaryButton title="Save number" busy={saving} onPress={() => change('save')} /> :
+          <Pressable accessibilityRole="button" disabled={saving} onPress={() => dialog('Remove number?',
+            'Friends will no longer find you by phone. Your connections will stay.', [
+              { text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => change('remove') },
+            ])}><Text style={styles.removeText}>Remove number</Text></Pressable>}
+      </>}
+    </View>
+    {d.available && <><SectionHeading title="Contact matching" /><ContactControl discovery={d} /></>}
+  </>;
+}
+
+function ProfileTab({ discovery, settingsOpen, setSettingsOpen, data, name, setName, busy, onSave, onLogout, update }: {
   data: Snapshot; name: string | null; setName: (v: string | null) => void; busy: boolean; onSave: () => void; onLogout: () => void;
-  update: ReturnType<typeof useRelease>;
+  discovery: Discovery; update: ReturnType<typeof useRelease>; settingsOpen: boolean; setSettingsOpen: (open: boolean) => void;
 }) {
   const typing = useKeyboardTop() !== undefined;
   const profile = data.profile!;
@@ -660,6 +796,21 @@ function ProfileTab({ data, name, setName, busy, onSave, onLogout, update }: {
     if (name?.trim() === profile.name) setName(null);
     else onSave();
   };
+  if (settingsOpen) return <View>
+    <View style={styles.settingsHeader}>
+      <RoundButton name="back" label="Back to profile" onPress={() => { Keyboard.dismiss(); setSettingsOpen(false); }} />
+      <Text accessibilityRole="header" style={styles.settingsTitle}>Settings</Text>
+    </View>
+    <PhoneCard discovery={discovery} />
+    <View style={styles.settings}>
+      <Pressable accessibilityRole="button" disabled={busy} style={styles.textAction} onPress={onLogout}>
+        <Icon name="logout" color={C.red} size={19} />
+        <Text style={styles.logoutText}>Sign out</Text>
+      </Pressable>
+      <Text style={styles.version}>Owe · v{version}</Text>
+      {update.release && <SmallButton label={`Get v${update.release.version}`} onPress={update.open} />}
+    </View>
+  </View>;
   return <View>
     <View style={typing && styles.hidden}>
       <Text accessibilityRole="header" style={styles.pageTitle}>Profile</Text>
@@ -684,6 +835,17 @@ function ProfileTab({ data, name, setName, busy, onSave, onLogout, update }: {
         </Pressable>} />
       <PrimaryButton busy={busy} title="Save changes" onPress={save} />
     </View>}
+    <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => {
+      Keyboard.dismiss();
+      setSettingsOpen(true);
+    }} style={({ pressed }) => [styles.settingsLink, pressed && { opacity: 0.7 }]}>
+      <View style={[styles.infoIcon, { backgroundColor: C.paleGreen }]}><Icon name="settings" size={20} color={C.green} /></View>
+      <View style={styles.personInfo}>
+        <Text style={styles.infoTitle}>Settings</Text>
+        <Text style={styles.infoText}>{discovery.available ? 'Phone, contacts and account' : 'Phone and account'}</Text>
+      </View>
+      <Icon name="right" size={20} color={C.muted} />
+    </Pressable>
     <SectionHeading title="How balances work" />
     <View style={styles.infoCard}>
       {explanations.map(({ icon, title, body, bg, color }) => <View key={title} style={styles.infoRow}>
@@ -693,14 +855,6 @@ function ProfileTab({ data, name, setName, busy, onSave, onLogout, update }: {
           <Text style={styles.infoText}>{body}</Text>
         </View>
       </View>)}
-    </View>
-    <View style={styles.settings}>
-      <Pressable accessibilityRole="button" disabled={busy} style={styles.textAction} onPress={onLogout}>
-        <Icon name="logout" color={C.red} size={19} />
-        <Text style={styles.logoutText}>Sign out</Text>
-      </Pressable>
-      <Text style={styles.version}>Owe · v{version}</Text>
-      {update.release && <SmallButton label={`Get v${update.release.version}`} onPress={update.open} />}
     </View>
   </View>;
 }
@@ -771,6 +925,9 @@ const styles = StyleSheet.create({
   infoIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   infoTitle: { color: C.ink, fontSize: 15, fontWeight: '600' },
   infoText: { fontSize: 13, lineHeight: 19, color: C.muted, marginTop: 4 },
+  settingsHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  settingsTitle: { fontSize: 24, fontWeight: '800', color: C.ink, letterSpacing: -0.6 },
+  settingsLink: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18, backgroundColor: C.white, borderRadius: 20, padding: 16 },
   settings: { flexDirection: 'row', alignItems: 'center', marginTop: 14, gap: 12, flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 5 },
   version: { color: C.muted, fontSize: 13 },
   logoutText: { color: C.red, fontWeight: '600', fontSize: 14 },
@@ -829,6 +986,7 @@ const styles = StyleSheet.create({
   sectionAction: { color: C.green, fontWeight: '600', fontSize: 13 },
   sectionCount: { color: C.muted, fontSize: 13, backgroundColor: '#E6EAE3', overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 18 },
   subheading: { color: C.muted, fontSize: 16, lineHeight: 21, marginTop: 5, marginBottom: 18 },
+  notificationOverlay: { position: 'absolute', top: 0, left: 0, right: 0, height: 68, zIndex: 10 },
   topbar: { minHeight: 70, paddingHorizontal: 20, paddingBottom: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   waitingText: { color: C.muted, fontSize: 13, lineHeight: 18 },
 });

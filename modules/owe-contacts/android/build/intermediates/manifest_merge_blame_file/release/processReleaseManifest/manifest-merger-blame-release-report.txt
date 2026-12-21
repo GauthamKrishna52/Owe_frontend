@@ -1,0 +1,13 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="expo.modules.owecontacts" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+5-->INJECTED
+5-->INJECTED
+6
+7    <uses-permission android:name="android.permission.READ_CONTACTS" />
+7-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-contacts/android/src/main/AndroidManifest.xml:2:3-70
+7-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-contacts/android/src/main/AndroidManifest.xml:2:20-67
+8
+9</manifest>

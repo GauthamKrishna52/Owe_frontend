@@ -1,6 +1,6 @@
 import type { ConnectionRequest, CurrencyBalance, SuggestedPayment, Transaction } from './api';
 
-export type TransactionAction = 'accept' | 'decline' | 'report-paid' | 'confirm' | 'dispute';
+export type TransactionAction = 'decline' | 'report-paid' | 'confirm' | 'dispute';
 export type Notice = {
   id: string; referenceId?: string; message: string; destination: 'Activity' | 'Connections';
   createdAt: string; readAt: string | null;
@@ -15,7 +15,7 @@ export function balanceStatus(balance?: Pick<CurrencyBalance, 'netAmount' | 'sug
 }
 
 export function needsResponse(tx: Transaction, userId: string) {
-  if (tx.status === 'REPORTED_PAID') return tx.recipientId === userId;
+  if (tx.status === 'REPORTED_PAID') return (tx.confirmationUserId ?? tx.recipientId) === userId;
   return (tx.status === 'REQUESTED' || tx.status === 'ACCEPTED') && tx.payerId === userId;
 }
 
@@ -34,7 +34,8 @@ export function resolvedNotices(items: Notice[], history: Transaction[], incomin
     if (tx.payerId === userId && item.message.includes(' requested money from you · ')) {
       return tx.status !== 'REQUESTED';
     }
-    return tx.recipientId === userId && item.message.includes(' reported a payment for you to confirm · ')
+    return ((tx.recipientId === userId && item.message.includes(' reported a payment for you to confirm · '))
+      || (tx.payerId === userId && item.message.includes(' reported receiving money from you. Confirm or dispute')))
       && (tx.status === 'CONFIRMED' || tx.status === 'DISPUTED');
   });
 }

@@ -29,8 +29,8 @@ export async function unregisterPush(token: string) {
   device = undefined;
 }
 
-export function Inbox({ token, userId, history, incoming, go, refresh, onOpen }: {
-  userId: string; history: Transaction[]; incoming: ConnectionRequest[]; onOpen: (open: boolean) => void;
+export function Inbox({ showBell, token, userId, history, incoming, go, refresh, onOpen }: {
+  showBell: boolean; userId: string; history: Transaction[]; incoming: ConnectionRequest[]; onOpen: (open: boolean) => void;
   token: string; go: (page: Item['destination'], id?: string) => void; refresh: () => void;
 }) {
   const reduced = useReducedMotion();
@@ -145,12 +145,12 @@ export function Inbox({ token, userId, history, incoming, go, refresh, onOpen }:
   }, [load, token, visit, show]);
 
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Notifications, ${feed.unread} unread`} onPress={() => { show(true); void load(); refresh(); }}
+    {showBell && <Pressable accessibilityRole="button" accessibilityLabel={`Notifications, ${feed.unread} unread`} onPress={() => { show(true); void load(); refresh(); }}
       style={{ marginLeft: 'auto', marginRight: 12, padding: 11, backgroundColor: C.white, borderRadius: 22 }}>
       <Icon name="bell" size={22} />
       {feed.unread > 0 && <Text style={{ position: 'absolute', top: -4, right: -4, backgroundColor: C.lime,
         fontWeight: '800', fontSize: 12, textAlign: 'center', minWidth: 20, lineHeight: 20, borderRadius: 10 }}>{Math.min(feed.unread, 99)}</Text>}
-    </Pressable>
+    </Pressable>}
     {banner && !open && !hidden.has(banner.id) && <Pressable onPress={() => void visit(banner)} style={{ position: 'absolute', left: 14, right: 14,
       top: 4, height: 60, padding: 10, borderRadius: 20, backgroundColor: C.ink, zIndex: 10, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Icon name="bell" color={C.lime}/><Text numberOfLines={2} style={{ color: C.white, flex: 1, fontWeight: '600' }}>{banner.message}</Text>

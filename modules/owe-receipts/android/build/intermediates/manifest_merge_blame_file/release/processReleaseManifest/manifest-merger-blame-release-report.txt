@@ -1,0 +1,38 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="expo.modules.owereceipts" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+5-->INJECTED
+5-->INJECTED
+6
+7    <application>
+7-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:2:3-12:17
+8        <activity
+8-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:3:5-11:16
+9            android:name="expo.modules.owereceipts.ReceiptActivity"
+9-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:3:15-70
+10            android:exported="true"
+10-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:4:7-30
+11            android:label="Owe"
+11-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:4:31-50
+12            android:theme="@android:style/Theme.Material.Light.NoActionBar" >
+12-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:5:7-70
+13            <intent-filter>
+13-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:6:7-10:23
+14                <action android:name="android.intent.action.SEND" />
+14-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:7:9-61
+14-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:7:17-58
+15
+16                <category android:name="android.intent.category.DEFAULT" />
+16-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:8:9-68
+16-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:8:19-65
+17
+18                <data android:mimeType="image/*" />
+18-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:9:9-44
+18-->/home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:9:15-41
+19            </intent-filter>
+20        </activity>
+21    </application>
+22
+23</manifest>

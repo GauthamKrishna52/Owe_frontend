@@ -9,5 +9,5 @@
     "rootDir": "../src/lib",
     "outDir": "../.expo/tests"
   },
-  "include": ["../src/lib/workflow.ts", "../src/lib/releases.ts"]
+  "include": ["../src/lib/workflow.ts", "../src/lib/releases.ts", "../src/lib/contacts.ts", "../src/lib/receipt.ts"]
 }

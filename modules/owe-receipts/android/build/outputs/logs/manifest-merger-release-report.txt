@@ -1,0 +1,42 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:1:1-13:12
+INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:1:1-13:12
+	package
+		INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:1:11-69
+application
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:2:3-12:17
+activity#expo.modules.owereceipts.ReceiptActivity
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:3:5-11:16
+	android:label
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:4:31-50
+	android:exported
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:4:7-30
+	android:theme
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:5:7-70
+	android:name
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:3:15-70
+intent-filter#action:name:android.intent.action.SEND+category:name:android.intent.category.DEFAULT+data:mimeType:image/*
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:6:7-10:23
+action#android.intent.action.SEND
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:7:9-61
+	android:name
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:7:17-58
+category#android.intent.category.DEFAULT
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:8:9-68
+	android:name
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:8:19-65
+data
+ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:9:9-44
+	android:mimeType
+		ADDED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml:9:15-41
+uses-sdk
+INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml
+INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /home/gautham/Documents/Micro_loan/Frontend/modules/owe-receipts/android/src/main/AndroidManifest.xml

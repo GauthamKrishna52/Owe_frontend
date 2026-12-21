@@ -1,3 +1,5 @@
+import { importLabels, receiptFriends, schedulePreview, parseReceipt, paymentInput, chooseTarget, submission } from "../.expo/tests/receipt.js";
+import { normalizePhone, matchPeople, searchSaved } from '../.expo/tests/contacts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activityGroups, amountParts, balanceStatus, displayDigits, completesSwipe, swipeProgress, needsResponse, resolvedNotices, suggestions } from '../.expo/tests/workflow.js';
@@ -142,4 +144,186 @@ test('keypad display preserves decimals as typed and uses Indian grouping', () =
   for (const [input, expected] of [['', '0'], ['0.', '0.'], ['987654.', '9,87,654.'], ['1250.00', '1,250.00'], ['1234567.80', '12,34,567.80']]) {
     assert.equal(displayDigits(input), expected);
   }
+});
+
+test('only the lender responds to new and previously accepted borrowing requests', () => {
+  for (const status of ['REQUESTED', 'ACCEPTED']) {
+    assert.equal(needsResponse({ ...loan, status }, 'friend'), true);
+    assert.equal(needsResponse({ ...loan, status }, 'me'), false);
+  }
+});
+
+test('the designated payer confirms incoming reports, with recipient fallback for old reports', () => {
+  const incoming = { ...repayment, confirmationUserId: 'me' };
+  assert.equal(needsResponse(incoming, 'me'), true);
+  assert.equal(needsResponse(incoming, 'friend'), false);
+  assert.equal(needsResponse(repayment, 'friend'), true);
+  const notice = { referenceId: 'r', message: 'R reported receiving money from you. Confirm or dispute · ₹20' };
+  assert.deepEqual(resolvedNotices([notice], [incoming], [], 'me'), []);
+  assert.deepEqual(resolvedNotices([notice], [{ ...incoming, status: 'CONFIRMED', confirmationUserId: null }], [], 'me'), [notice]);
+});
+
+test('phone formats match the Indian and international lookup rules', () => {
+  for (const value of ['9876543210', '09876543210', '91 98765 43210', '+91 (98765)-43210', '00919876543210']) {
+    assert.equal(normalizePhone(value), '+919876543210');
+  }
+  assert.equal(normalizePhone('0044 7700 900123'), '+447700900123');
+  for (const bad of ['123', '+911234567890', 'unknown', '+0123456789', '9'.repeat(41)]) {
+    assert.equal(normalizePhone(bad), undefined);
+  }
+});
+
+test('matching sends only unique numbers, resolves batch-relative indices and searches local names', async () => {
+  const rows = Array.from({ length: 501 }, (_, i) => ({ number: String(9000000000 + i), name: 'Local ' + i }));
+  rows.push({ number: '+919000000000', name: 'Other' }, { number: 'invalid', name: 'Bad' });
+  const sizes = [];
+  const people = await matchPeople(rows, async numbers => {
+    sizes.push(numbers.length);
+    assert.ok(numbers.every(number => /^\+91\d{10}$/.test(number)));
+    return [{ index: 0, id: numbers[0], name: 'Owe name', username: 'friend' }];
+  }, () => true);
+  assert.deepEqual(sizes, [500, 1]);
+  assert.deepEqual(people.map(p => p.alias), ['Local 0', 'Local 500']);
+  assert.equal(searchSaved(people, ' LOCAL 50 ')[0].id, '+919000000500');
+  assert.deepEqual(searchSaved(people, ''), []);
+});
+
+test('stopping matching prevents the next batch', async () => {
+  let calls = 0;
+  const rows = Array.from({ length: 501 }, (_, i) => ({ number: String(9000000000 + i), name: '' }));
+  await matchPeople(rows, async () => { calls++; return []; }, () => calls === 0);
+  assert.equal(calls, 1);
+});
+
+const outgoing = parseReceipt('Payment successful\nPaid to\nNeha K\n₹ 1,25,000.50\n24 Aug 2026, 8:20 PM\nTransaction ID T123123123\nUTR: 654321098765\nAccount XX1234');
+test('on-device receipt parsing prefers a UTR over an app ID', () => {
+  assert.deepEqual(outgoing, { amount: '125000.50', direction: 'SENT', status: 'SUCCESS', name: 'Neha K',
+    paymentReference: '654321098765', paymentDate: '2026-08-24', currency: 'INR' });
+});
+test('only structured fields go into the preview', () => {
+  assert.deepEqual(paymentInput(outgoing, 'friend', 'SHARED_RECEIPT', false), {
+    otherUserId: 'friend', direction: 'SENT', currency: 'INR', amount: '125000.50',
+    paymentStatus: 'SUCCESS', importSource: 'SHARED_RECEIPT', paymentDate: '2026-08-24', paymentReference: '654321098765',
+  });
+});
+test('incoming receipts and conflicting directions require the correct roles', () => {
+  const receipt = parseReceipt('Money received from Riya\nINR 250\n03/12/2025\nUPI transaction ID\n123456789123');
+  assert.equal(receipt.name, 'Riya');
+  assert.equal(receipt.paymentDate, '2025-12-03');
+  assert.equal(paymentInput(receipt, 'friend', 'SCREENSHOT', false).direction, 'RECEIVED');
+  assert.equal(parseReceipt('Paid to A\nReceived from B').direction, undefined);
+  assert.throws(() => paymentInput({ ...receipt, direction: undefined }, 'friend', 'SCREENSHOT', true));
+});
+test('pending and unsuccessful payments cannot be overridden', () => {
+  for (const text of ['Failed', 'Payment pending', 'Not successful', 'Refunded', 'Processing', 'Reversed']) {
+    const receipt = parseReceipt('Paid to Maya\nRs. 100\n' + text);
+    assert.equal(receipt.amount, '100');
+    assert.throws(() => paymentInput(receipt, 'friend', 'SCREENSHOT', true), /completed/);
+  }
+});
+test('uncertain OCR needs explicit confirmation and valid corrected data', () => {
+  const receipt = parseReceipt('Sent to Manu\n₹300');
+  assert.throws(() => paymentInput(receipt, 'friend', 'SCREENSHOT', false), /Confirm/);
+  assert.equal(paymentInput(receipt, 'friend', 'SCREENSHOT', true).amount, '300');
+  for (const change of [{ amount: '0' }, { amount: '10.123' }, { currency: '12' }, { paymentDate: '2026-02-30' },
+    { paymentDate: '2999-01-01' }, { paymentReference: 'bad' }]) {
+    assert.throws(() => paymentInput({ ...receipt, ...change }, 'friend', 'SCREENSHOT', true));
+  }
+});
+test('preview selection narrows to a request or a private loan or the shared balance', () => {
+  const input = paymentInput(outgoing, 'friend', 'SCREENSHOT', false);
+  assert.equal(input.incognito, undefined);
+  const request = chooseTarget(input, { requestId: 'req', loanId: null, incognito: false });
+  assert.equal(request.requestId, 'req');
+  assert.equal(request.loanId, undefined);
+  const loan = chooseTarget(request, { requestId: null, loanId: 'loan', incognito: true });
+  assert.equal(loan.requestId, undefined);
+  assert.equal(loan.loanId, 'loan');
+  assert.equal(chooseTarget(input, { loanId: null, requestId: null, incognito: false }).incognito, false);
+});
+test('only a current submittable preview can be saved and similar payments require acknowledgement', () => {
+  const input = paymentInput(outgoing, 'friend', 'SCREENSHOT', false);
+  const review = { action: 'REPAYMENT', previewId: 'review', possibleDuplicates: ['old'], canSubmit: true };
+  assert.throws(() => submission(input, review, false));
+  assert.deepEqual(submission(input, review, true), { ...input, previewId: 'review', acknowledgeDuplicate: true });
+  assert.throws(() => submission(input, { ...review, previewId: null }, true));
+  for (const action of ['DUPLICATE', 'EXCESS', 'SELECT_REQUEST', 'SELECT_REPAYMENT', 'PENDING_REPAYMENT']) {
+    assert.throws(() => submission(input, { ...review, action, canSubmit: false }, true));
+  }
+});
+
+// Synthetic identifiers preserve the shape of a Google Pay detail screen.
+const googlePay = amount => [
+  '10:33 5G 37%', 'To FRIEND KM', '+91 ••••• •3025', amount, 'Pay again', 'Completed',
+  '18 Dec 2026, 5:40 pm', 'Federal Bank 3712', 'UPI reference number', '123456789012',
+  'To: FRIEND K M', 'From: OTHER NAME (Federal Bank)', 'Google transaction ID', 'CICAg123456',
+].join('\n');
+
+test('Google Pay uses the heading and UPI reference, including when OCR loses the rupee sign', () => {
+  for (const value of ['₹100', '₹\n100', '100', 'R100', '₹1OO', '1OO']) {
+    assert.deepEqual(parseReceipt(googlePay(value)), {
+      status: 'SUCCESS', direction: 'SENT', amount: '100', currency: 'INR',
+      name: 'FRIEND KM', paymentDate: '2026-12-18', paymentReference: '123456789012',
+    }, value);
+  }
+});
+test('avoid amounts from bank details, masked phone numbers, unrelated offers or conflicting totals', () => {
+  for (const value of ['', 'Account 7890', '123456789012', '₹100\n₹250']) {
+    assert.equal(parseReceipt(googlePay(value)).amount, '');
+  }
+  assert.equal(parseReceipt(googlePay('₹100\nCashback ₹5')).amount, '100');
+});
+test('incoming Google Pay receipt uses sender and ignores the recipient in bank details', () => {
+  const r = parseReceipt('From Mira\n250\nCompleted\nUPI reference number\n123456789012\nTo: Alex\nFrom: Mira');
+  assert.equal(r.direction, 'RECEIVED');
+  assert.equal(r.name, 'Mira');
+  assert.equal(r.amount, '250');
+});
+
+test('receipt prefill requires one complete match across account names and local aliases', () => {
+  const friends = [{ userId: 'a', name: 'Mira Km' }, { userId: 'b', name: 'Nila' }];
+  const aliases = new Map([['a', 'Mira K.M.'], ['b', 'Nilu']]);
+  assert.deepEqual(receiptFriends('MIRA K M', friends, aliases), [friends[0]]);
+  assert.deepEqual(receiptFriends('Nilu', friends, aliases), [friends[1]]);
+  assert.deepEqual(receiptFriends('Mir', friends, aliases), []);
+  assert.deepEqual(receiptFriends('', friends, aliases), []);
+  aliases.set('b', 'Mira Km');
+  assert.equal(receiptFriends('MIRA K M', friends, aliases).length, 2);
+});
+
+test('import actions distinguish a completed borrowing, existing requests and both repayment directions', () => {
+  const labels = (action, requestId = null) => importLabels({ action, options: [{ requestId }] });
+  assert.equal(labels('LEND').button, 'Record loan');
+  assert.equal(labels('BORROW').button, 'Record borrowing');
+  assert.equal(labels('REPAYMENT').button, 'Record repayment');
+  assert.equal(labels('RECEIVED_REPAYMENT').title, 'Repayment received');
+  assert.equal(labels('LEND', 'open').button, 'I’ve paid');
+  assert.equal(labels('BORROW', 'open').button, 'I’ve received it');
+});
+
+test('rapid edits skip obsolete previews and ignore late results from cancelled requests', async () => {
+  const results = [];
+  const errors = [];
+  const publish = value => results.push(value);
+  const fail = error => errors.push(error);
+  let started = false;
+  const cancelBeforeStart = schedulePreview(async () => { started = true; }, publish, fail, 0);
+  cancelBeforeStart();
+  const first = Promise.withResolvers();
+  const loading = Promise.withResolvers();
+  const cancel = schedulePreview(signal => {
+    loading.resolve(signal);
+    return first.promise;
+  }, publish, fail, 0);
+  const signal = await loading.promise;
+  cancel();
+  assert.equal(signal.aborted, true);
+  const latest = Promise.withResolvers();
+  schedulePreview(async () => 'new payment', v => { publish(v); latest.resolve(); }, fail, 0);
+  await latest.promise;
+  first.resolve('old payment');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(started, false);
+  assert.deepEqual(results, ['new payment']);
+  assert.deepEqual(errors, []);
 });
