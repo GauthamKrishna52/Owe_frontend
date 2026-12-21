@@ -23,6 +23,8 @@ import { BalanceCard } from '@/components/balance-card';
 import { Avatar, Brand, C, column, EmptyState, Icon, LoanActions, type PaymentMode, RoundButton, Screen, SearchBox, Skeleton } from '@/components/owe';
 import { needsResponse, suggestions, type Repayment, type TransactionAction } from '@/lib/workflow';
 import { Settlement } from '@/components/settlement';
+import { HomeTutorial } from '@/components/tutorial';
+import type { AccountEntry } from '@/lib/tutorial';
 import { UpdateBanner, useRelease, version } from '@/components/update';
 import { useReceipt } from '@/lib/use-receipt';
 import { Payment } from '@/components/payment';
@@ -75,6 +77,7 @@ function AccountScreen() {
   const [data, setData] = useState<Snapshot>(EMPTY);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [entry, setEntry] = useState<AccountEntry>('existing');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authName, setAuthName] = useState('');
   const [authUsername, setAuthUsername] = useState('');
@@ -96,6 +99,7 @@ function AccountScreen() {
   const reset = useCallback(() => {
     sequence.current++;
     setToken(null);
+    setEntry('existing');
     clearScan();
     setSettingsOpen(false);
     setScreen('auth');
@@ -190,6 +194,7 @@ function AccountScreen() {
       const newToken = authMode === 'login'
         ? await login(authEmail.trim(), authPassword)
         : await register(authName.trim(), authUsername.trim(), authEmail.trim(), authPassword);
+      setEntry(authMode === 'register' ? 'registered' : 'existing');
       setLoading(true);
       setAuthPassword('');
       setToken(newToken);
@@ -217,7 +222,9 @@ function AccountScreen() {
       if (result.type !== 'success') return;
       const idToken = result.data.idToken ?? (await GoogleSignin.getTokens()).idToken;
       if (!idToken) throw new Error('Google did not return an ID token. Check the Web OAuth client ID.');
+      const googleStarted = Date.now();
       const newToken = await loginWithGoogle(idToken);
+      setEntry({ googleStarted, googleFinished: Date.now() });
       setLoading(true);
       setAuthPassword('');
       setToken(newToken);
@@ -330,15 +337,18 @@ function AccountScreen() {
       contentContainerStyle={styles.scrollContent}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green} />}>
       <Animated.View entering={reduced ? undefined : FadeInDown.duration(200)}>
-        {tab === 'Home' && discovery.phone && !discovery.phone.lastFour && !discovery.dismissed &&
-          <View style={[styles.infoCard, { marginBottom: 16 }]}>
-            <Text style={styles.infoTitle}>Let friends find you on Owe</Text>
-            <Text style={styles.infoText}>Add your number and choose whether friends can find you by phone.</Text>
-            <View style={styles.infoRow}>
-              <SmallButton secondary wide label="Not now" onPress={discovery.hide} />
-              <SmallButton wide label="Add number" onPress={() => { discovery.hide(); setTab('Profile'); setSettingsOpen(true); }} />
-            </View>
-          </View>}
+        {tab === 'Home' && <HomeTutorial key={currentId} userId={currentId} createdAt={data.profile.createdAt}
+          entry={entry} canImport={scanner.available}>
+          {discovery.phone && !discovery.phone.lastFour && !discovery.dismissed &&
+            <View style={[styles.infoCard, { marginBottom: 16 }]}>
+              <Text style={styles.infoTitle}>Let friends find you on Owe</Text>
+              <Text style={styles.infoText}>Add your number and choose whether friends can find you by phone.</Text>
+              <View style={styles.infoRow}>
+                <SmallButton secondary wide label="Not now" onPress={discovery.hide} />
+                <SmallButton wide label="Add number" onPress={() => { discovery.hide(); setTab('Profile'); setSettingsOpen(true); }} />
+              </View>
+            </View>}
+        </HomeTutorial>}
         {tab === 'Home' && <HomeTab scanner={scanner} data={data} go={setTab} openModal={setModal} record={record} busy={busy || refreshing}
           openEntry={openEntry} count={count} review={() => setReview(true)} />}
         {tab === 'Connections' && <ConnectionsTab

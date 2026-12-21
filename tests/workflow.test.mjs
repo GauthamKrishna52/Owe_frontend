@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activityGroups, amountParts, balanceStatus, displayDigits, completesSwipe, swipeProgress, needsResponse, resolvedNotices, suggestions } from '../.expo/tests/workflow.js';
 import { newerRelease, reminderDue, reminderInterval } from '../.expo/tests/releases.js';
+import { tutorialFor, tutorialKey } from '../.expo/tests/tutorial.js';
 
 const loan = {
   id: 'a', payerId: 'friend', recipientId: 'me', trackedLoan: true,
@@ -73,6 +74,41 @@ test('only resolved prompts are removed, including across devices', () => {
   const other = { ...loan, id: 'b', payerId: 'me', recipientId: 'c' };
   assert.deepEqual(resolvedNotices(items, [{ ...loan, status: 'REPORTED_PAID' }, { ...other, status: 'REQUESTED' }], [{ id: 'x' }], 'me'), []);
   assert.deepEqual(resolvedNotices(items, [loan, { ...other, status: 'ACCEPTED' }], [], 'me'), [request, reported, asked]);
+});
+
+test('new accounts start with lending and resume their tour after a session restore', () => {
+  const created = '2026-12-22T09:00:00Z';
+  assert.equal(tutorialFor('registered', created, null, '1.2.0', true), 'lend');
+  assert.equal(tutorialFor('registered', created, null, '1.2.0', false), 'lend');
+  for (const saved of ['lend', 'borrow', 'done']) {
+    assert.equal(tutorialFor('existing', created, saved, '1.2.0', true), saved);
+  }
+});
+
+test('Google sign-in distinguishes accounts created during login from returning users', () => {
+  const googleStarted = Date.parse('2026-12-22T09:00:00Z');
+  const entry = { googleStarted, googleFinished: googleStarted + 2000 };
+  assert.equal(tutorialFor(entry, '2026-12-22T09:00:01Z', null, '1.2.0', true), 'lend');
+  assert.equal(tutorialFor(entry, '2026-11-01T09:00:01Z', null, '1.2.0', true), 'share');
+  assert.equal(tutorialFor(entry, '2026-12-22T09:00:01Z', 'done', '1.2.0', true), 'done');
+});
+
+test('the Share to Owe tip only appears on supported 1.2.0 installs and dismisses per account', () => {
+  const saved = new Map([[tutorialKey('first'), 'done']]);
+  const tip = (user, version, available) => tutorialFor('existing', '2026-03-01',
+    saved.get(tutorialKey(user)) ?? null, version, available);
+  assert.equal(tip('first', '1.2.0', true), 'done');
+  assert.equal(tip('second', '1.2.0', true), 'share');
+  assert.equal(tip('second', '1.2.0', false), 'done');
+  assert.equal(tip('second', '1.3.0', true), 'done');
+});
+
+test('the 1.2.0 GitHub release prompts 1.1.0 users only after publication', () => {
+  const release = { tag_name: 'v1.2.0', html_url: 'https://example.org/releases/tag/v1.2.0' };
+  assert.deepEqual(newerRelease('1.1.0', release), { version: '1.2.0', url: release.html_url });
+  assert.equal(newerRelease('1.2.0', release), undefined);
+  assert.equal(newerRelease('1.1.0', { ...release, draft: true }), undefined);
+  assert.equal(newerRelease('1.1.0', { ...release, prerelease: true }), undefined);
 });
 
 test('only stable newer versions from a valid feed can trigger an update', () => {
