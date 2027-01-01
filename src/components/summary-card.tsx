@@ -1,7 +1,8 @@
 import { useFonts } from 'expo-font';
-import type { ReactNode } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
-import { amountParts } from '@/lib/workflow';
+import { useRef, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { amountParts, displayDigits } from '@/lib/workflow';
+import { FormInput } from './form-scroll';
 import { C, column } from './owe';
 
 const fonts = {
@@ -52,7 +53,35 @@ export function CardAmount({ value, size = 49, inset = 32 }: {
   </Text>;
 }
 
+export function CardAmountInput({ amount, currency, change, size }: {
+  amount: string; currency: string; change: (text: string) => void; size: number;
+}) {
+  const [loaded] = useFonts(fonts);
+  const [editing, setEditing] = useState(false);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const { width, fontScale } = useWindowDimensions();
+  const prefix = currency === 'INR' ? '₹' : currency;
+  // Only group digits when blurred, so editing never moves the cursor past a separator.
+  const value = editing || !amount ? amount : displayDigits(amount);
+  const available = Math.min(width, column.maxWidth) - 2 * (20 + 18) - 12;
+  const length = prefix.length + Math.max(value.length, 4);
+  const fontSize = Math.max(16, Math.min(size, available / (length * 0.65 * fontScale)));
+
+  return <View style={s.entry}>
+    <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => input.current?.focus()} />
+    <Text pointerEvents="none" style={[s.currency, { color: C.ink, fontSize: fontSize * 0.76 }]}>{prefix}</Text>
+    <FormInput ref={input} accessibilityLabel={currency ? 'Amount in ' + currency : 'Amount'}
+      keyboardType="decimal-pad" inputMode="decimal" autoFocus={!amount}
+      autoCorrect={false} returnKeyType="done" submitBehavior="blurAndSubmit"
+      placeholder="0.00" placeholderTextColor={C.muted} selectionColor={C.green}
+      value={value} onChangeText={change} onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+      style={[s.field, loaded ? s.whole : s.fallback, { fontSize }]} />
+  </View>;
+}
+
 const s = StyleSheet.create({
+  entry: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', minHeight: 56, gap: 4 },
+  field: { flexShrink: 1, minWidth: 32, minHeight: 48, padding: 0, textAlign: 'center', color: C.ink },
   card: { backgroundColor: C.white, borderRadius: 26, overflow: 'hidden' },
   amount: { width: '100%', textAlign: 'center', color: '#13201C' },
   currency: { fontWeight: '600', letterSpacing: 1 },

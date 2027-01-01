@@ -111,6 +111,13 @@ export function amountParts(value: string) {
   return { prefix: value.slice(0, start), whole: value.slice(start, end), fraction: value.slice(end) };
 }
 
+// Native keyboards may use a decimal comma. Reject ambiguous pasted amounts
+// instead of truncating them or silently changing their magnitude.
+export function amountDraft(text: string) {
+  const value = text.trim().replace(',', '.').replace(/^\./, '0.').replace(/^0+(?=\d)/, '');
+  return value === '' || /^\d{1,13}(?:\.\d{0,2})?$/.test(value) ? value : undefined;
+}
+
 export function displayDigits(input: string) {
   const [whole, fraction] = input.split('.');
   const grouped = Number(whole).toLocaleString('en-IN');

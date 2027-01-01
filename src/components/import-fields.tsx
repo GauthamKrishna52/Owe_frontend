@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { ImportContext, usePaymentImport } from '@/lib/use-payment-import';
 import { FormInput } from './form-scroll';
 import { C, Icon, money } from './owe';
@@ -27,6 +27,7 @@ export function ImportFields({ context, state, amount, currency, setCurrency }: 
     return tx ? [new Date(tx.createdAt).toLocaleString('en-IN'), tx.note].filter(Boolean).join(' · ') : id?.slice(0, 8);
   };
   return <>
+    {!draft.direction && <Text style={s.bold}>Who sent the money?</Text>}
     <View style={s.segment}>
       {(['SENT', 'RECEIVED'] as const).map(direction =>
         <Pressable key={direction} accessibilityRole="radio" accessibilityState={{ checked: draft.direction === direction }}
@@ -61,19 +62,13 @@ export function ImportFields({ context, state, amount, currency, setCurrency }: 
           placeholder="Optional" onChangeText={paymentReference => edit({ paymentReference })} style={s.field} />
       </>}
     </View>
-    {context.scan.receipt.status === 'UNKNOWN' &&
-      <Toggle label="I checked that this payment succeeded" value={draft.confirmed} change={confirmed => edit({ confirmed })} />}
-    {!!validation && (draft.confirmed || !validation.startsWith('Confirm')) && <Text style={s.body}>{validation}</Text>}
-    {state.checking && <View style={s.row}><ActivityIndicator size="small" color={C.green} /><Text style={s.body}>Checking your balance…</Text></View>}
-    {!!state.failure && <Text accessibilityRole="alert" style={s.error}>{state.failure}</Text>}
-    {!!state.error && <View style={s.card}>
-      <Text accessibilityRole="alert" style={s.error}>{state.error}</Text>
-      <Pressable accessibilityRole="button" onPress={() => edit()} style={s.row}><Text style={s.link}>Check again</Text></Pressable>
+    {context.scan.receipt.status === 'UNKNOWN' && <View style={s.card}>
+      <Text style={s.body}>Owe couldn’t read the payment status. Check your payment app before saving.</Text>
+      <Toggle label="I checked that this payment succeeded" value={draft.confirmed} change={confirmed => edit({ confirmed })} />
     </View>}
+    {!!state.failure && <Text accessibilityRole="alert" style={s.error}>{state.failure}</Text>}
     {review && <>
-      {review.action === 'DUPLICATE' && <Text style={s.error}>This reference is already recorded. Check Activity for the original payment.</Text>}
-      {review.action === 'PENDING_REPAYMENT' && <Text style={s.body}>An earlier repayment is awaiting confirmation. Check Activity before recording another.</Text>}
-      {review.action === 'EXCESS' && first && <Text style={s.error}>The balance is {money(first.limit!, currency)}. This payment is {money(first.excess, currency)} over it. Check the amount or record the parts separately.</Text>}
+      {review.action === 'EXCESS' && first && <Text style={s.error}>The balance is {money(first.limit!, currency)}. This payment is {money(first.excess, currency)} over it.</Text>}
       {(review.action === 'SELECT_REQUEST' || review.action === 'SELECT_REPAYMENT') && <View style={s.card}>
         <Text style={s.bold}>{review.action === 'SELECT_REQUEST' ? 'Which request did this cover?' : 'Which balance did this repay?'}</Text>
         {review.options.map((option, index) =>

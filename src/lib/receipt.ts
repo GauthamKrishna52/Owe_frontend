@@ -88,12 +88,19 @@ export function parseReceipt(raw: string): Receipt {
   };
 }
 
+export function paymentIssue(amount: string, currency: string) {
+  if (!amount || Number(amount) <= 0) return 'Enter an amount greater than zero.';
+  if (!/^\d{1,13}(\.\d{1,2})?$/.test(amount)) return 'Use up to 13 digits and two decimal places.';
+  if (!/^[A-Z]{3}$/.test(currency)) return 'Enter a three-letter currency code like INR.';
+}
+
 // Whitelist the fields sent to Owe. OCR text and local contact labels never leave the device.
 export function paymentInput(r: Receipt, id: string, source: Source, confirmed: boolean): PaymentInput {
   if (r.status === 'FAILED' || r.status === 'PENDING') throw new Error('Only completed payments can be recorded.');
-  if (!id || !r.direction) throw new Error('Choose a friend and who sent the money.');
-  if (!/^\d{1,13}(\.\d{1,2})?$/.test(r.amount) || Number(r.amount) <= 0) throw new Error('Enter a positive amount with up to two decimal places.');
-  if (!/^[A-Z]{3}$/.test(r.currency)) throw new Error('Use a three-letter currency code like INR.');
+  if (!id) throw new Error('Choose a friend.');
+  if (!r.direction) throw new Error('Choose “I sent” or “I received”.');
+  const issue = paymentIssue(r.amount, r.currency);
+  if (issue) throw new Error(issue);
   if (r.paymentDate && (!validDate(r.paymentDate) || r.paymentDate > new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10))) {
     throw new Error('Enter a valid payment date in YYYY-MM-DD format, up to today.');
   }
@@ -108,10 +115,22 @@ export function chooseTarget(input: PaymentInput, option: Option): PaymentInput 
   return { ...input, requestId: option.requestId ?? undefined, loanId: option.loanId ?? undefined, incognito: option.incognito };
 }
 
-export function submission(input: PaymentInput, review: Preview, acknowledged: boolean) {
-  if (!review.canSubmit || !review.previewId || (review.possibleDuplicates.length && !acknowledged)) {
-    throw new Error('Review this payment before saving.');
+// Use the same rules for the explanation, button state and final submission.
+export function reviewIssue(review: Preview, acknowledged: boolean) {
+  switch (review.action) {
+    case 'DUPLICATE': return 'Already recorded. Check Activity for the original payment.';
+    case 'PENDING_REPAYMENT': return 'An earlier repayment is awaiting confirmation. Check Activity first.';
+    case 'EXCESS': return 'This exceeds the balance. Check the amount or record the parts separately.';
+    case 'SELECT_REQUEST': return 'Select the request this payment covers.';
+    case 'SELECT_REPAYMENT': return 'Choose which balance this payment repays.';
   }
+  if (!review.canSubmit || !review.previewId) return 'Check the payment details and try again.';
+  if (review.possibleDuplicates.length && !acknowledged) return 'Confirm this is a different payment to avoid recording it twice.';
+}
+
+export function submission(input: PaymentInput, review: Preview, acknowledged: boolean) {
+  const issue = reviewIssue(review, acknowledged);
+  if (issue) throw new Error(issue);
   return { ...input, previewId: review.previewId, acknowledgeDuplicate: acknowledged };
 }
 

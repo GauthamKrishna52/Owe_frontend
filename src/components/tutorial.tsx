@@ -1,9 +1,11 @@
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { tutorialFor, tutorialKey, type AccountEntry, type Tutorial } from '@/lib/tutorial';
+import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
+import { tutorialFor, tutorialKey, tourPosition, type AccountEntry, type Tutorial, type TourStep } from '@/lib/tutorial';
 import { C, Icon } from './owe';
-import { SummaryCard } from './summary-card';
+import { TourIllustration } from './tour-illustration';
 import { version } from './update';
 
 type Props = {
@@ -11,6 +13,7 @@ type Props = {
   createdAt: string;
   entry: AccountEntry;
   canImport: boolean;
+  paused: boolean;
   children: ReactNode;
 };
 
@@ -24,7 +27,7 @@ function remember(key: string, step: Tutorial) {
   void write.then(() => { if (pending.get(key) === write) pending.delete(key); });
 }
 
-export function HomeTutorial({ userId, createdAt, entry, canImport, children }: Props) {
+export function HomeTutorial({ userId, createdAt, entry, canImport, paused, children }: Props) {
   const [step, setStep] = useState<Tutorial>();
   const key = tutorialKey(userId);
   useEffect(() => {
@@ -48,59 +51,115 @@ export function HomeTutorial({ userId, createdAt, entry, canImport, children }: 
 
   if (!step) return null;
   if (step === 'done') return <>{children}</>;
-  const share = step === 'share';
-  const lend = step === 'lend';
-  const heading = share ? 'Share to Owe' : lend ? 'Lend' : 'Borrow';
-  const intro = share ? 'New in Owe 1.2' : lend ? 'Getting started · 1 of 2' : 'Getting started · 2 of 2';
+  return paused ? null : <Guide step={step} go={go} />;
+}
 
-  return <SummaryCard tone={share ? 'brand' : lend ? 'lavender' : 'mint'} style={s.card}>
-    <View style={s.row}>
-      <Text style={s.caption}>{intro}</Text>
-      {!share && <Pressable accessibilityRole="button" accessibilityLabel="Skip tutorial" hitSlop={8}
-        onPress={() => go('done')}><Text style={s.link}>Skip</Text></Pressable>}
-    </View>
-    <View style={s.titleRow}>
-      <View style={[s.icon, { backgroundColor: share ? C.white : lend ? C.lavender : C.lime }]}>
-        <Icon name={share ? 'receipt' : lend ? 'record' : 'request'} size={21} />
+const android = Platform.OS === 'android';
+const pages = {
+  lend: {
+    title: 'Record money you lent',
+    body: 'Connect in People first. After sending money, tap Lend on Home, pick your friend, enter the amount and tap Record loan.',
+  },
+  borrow: {
+    title: 'Ask to borrow',
+    body: 'Tap Borrow on Home, pick a friend and enter the amount. Tap Ask to borrow. Once you get the money, open Activity and tap Confirm receipt.',
+  },
+  share: {
+    title: android ? 'Share a payment' : 'Take a screenshot',
+    body: android
+      ? 'Open a completed payment in your payment app. Share the receipt as an image, or take a screenshot and tap Share on its preview.'
+      : 'Open a completed payment in your payment app. Take a screenshot that shows the name, amount and payment status.',
+  },
+  chooseOwe: {
+    title: android ? 'Choose Owe' : 'Open Owe',
+    body: android
+      ? 'Tap Owe in the share menu. If you don’t see it, open the full list of apps or use Import payment screenshot on Home.'
+      : 'On Home, tap Import payment screenshot and select the screenshot you just saved.',
+  },
+  review: {
+    title: 'Check before saving',
+    body: 'Check the friend, amount and who sent the money. Owe may suggest a repayment if you already owe them. Tap the record button when everything looks right.',
+  },
+};
+
+function Guide({ step, go }: { step: TourStep; go: (step: Tutorial) => void }) {
+  const { index, count, previous, next } = tourPosition(step);
+  const page = pages[step];
+  const reduced = useReducedMotion();
+  const share = step !== 'lend' && step !== 'borrow';
+  return <Modal transparent animationType={reduced ? 'none' : 'fade'}
+    onRequestClose={() => go(previous ?? 'done')} statusBarTranslucent>
+    <SafeAreaView style={s.shade} accessibilityViewIsModal>
+      <View style={s.frame}>
+        <View style={s.row}>
+          <Text style={s.kicker}>{share ? 'Share to Owe' : 'Getting started'} · {index + 1} of {count}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Skip tutorial" style={s.link} onPress={() => go('done')}>
+            <Text style={s.light}>Skip</Text>
+          </Pressable>
+        </View>
+        <View style={s.progress}>
+          {Array.from({ length: count }, (_, i) =>
+            <View key={i} style={[s.track, i <= index && { backgroundColor: C.lime }]} />)}
+        </View>
+        <ScrollView key={step} contentContainerStyle={s.content}>
+          <TourIllustration step={step} />
+          <View style={s.copy} accessible accessibilityLiveRegion="polite">
+            <Text accessibilityRole="header" style={s.title}>{page.title}</Text>
+            <Text style={s.body}>{page.body}</Text>
+          </View>
+        </ScrollView>
+        <View style={s.row}>
+          {previous && <Pressable accessibilityRole="button" style={s.link} onPress={() => go(previous)}>
+            <Icon name="back" color={C.white} size={18} />
+            <Text style={s.light}>Back</Text>
+          </Pressable>}
+          <Pressable accessibilityRole="button" onPress={() => go(next)}
+            style={({ pressed }) => [s.button, pressed && { opacity: 0.8 }]}>
+            <Text style={s.bold}>{next === 'done' ? 'Got it' : 'Next'}</Text>
+            <Icon name={next === 'done' ? 'check' : 'forward'} size={18} />
+          </Pressable>
+        </View>
       </View>
-      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.title}>{heading}</Text>
-    </View>
-    {share ? <>
-      <Text style={s.body}>{Platform.OS === 'android'
-        ? <>Take a screenshot of a completed payment. Tap <Text style={s.bold}>Share</Text> and choose <Text style={s.bold}>Owe</Text>.</>
-        : <>Save a screenshot of a completed payment. On Home, tap <Text style={s.bold}>Import payment screenshot</Text> and choose the image.</>}</Text>
-      <Text style={s.body}>Owe fills in what it can. Check the friend, amount and payment type before saving.</Text>
-    </> : lend ? <>
-      <Text style={s.body}>Connect with your friend in <Text style={s.bold}>People</Text> first.</Text>
-      <Text style={s.body}>After you send money, tap <Text style={s.bold}>Lend</Text> on Home. Choose your friend, enter the amount and tap <Text style={s.bold}>Record loan</Text>. Your friend confirms they received it.</Text>
-    </> : <>
-      <Text style={s.body}>Tap <Text style={s.bold}>Borrow</Text> on Home. Choose a friend, enter the amount and tap <Text style={s.bold}>Ask to borrow</Text>.</Text>
-      <Text style={s.body}>Once you receive the money, open the request in <Text style={s.bold}>Activity</Text> and tap <Text style={s.bold}>Confirm receipt</Text>.</Text>
-    </>}
-    <View style={s.actions}>
-      {step === 'borrow' && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => go('lend')}>
-        <Text style={s.link}>Back</Text>
-      </Pressable>}
-      <Pressable accessibilityRole="button" onPress={() => go(lend ? 'borrow' : 'done')}
-        style={({ pressed }) => [s.button, pressed && { opacity: 0.8 }]}>
-        <Text style={s.buttonLabel}>{lend ? 'Next' : 'Got it'}</Text>
-        <Icon name={lend ? 'forward' : 'check'} size={17} color={C.white} />
-      </Pressable>
-    </View>
-  </SummaryCard>;
+    </SafeAreaView>
+  </Modal>;
+}
+
+// Replays do not change the account’s first-run progress.
+export function TutorialLinks({ canImport }: { canImport: boolean }) {
+  const [step, setStep] = useState<Tutorial>('done');
+  function link(start: 'lend' | 'share', label: string) {
+    return <Pressable accessibilityRole="button" style={s.item}
+      onPress={() => { Keyboard.dismiss(); setStep(start); }}>
+      <Icon name={start === 'lend' ? 'record' : 'share'} size={19} color={C.green} />
+      <Text style={[s.bold, { flex: 1 }]}>{label}</Text>
+      <Icon name="right" size={17} color={C.muted} />
+    </Pressable>;
+  }
+  return <View style={s.guides}>
+    <Text style={s.caption}>App guides</Text>
+    {link('lend', 'Lending and borrowing')}
+    {canImport && link('share', 'Share to Owe')}
+    {step !== 'done' && <Guide step={step} go={setStep} />}
+  </View>;
 }
 
 const s = StyleSheet.create({
-  card: { padding: 18, gap: 12, marginBottom: 16 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  caption: { fontSize: 13, fontWeight: '600', color: C.muted, flexShrink: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  icon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 },
-  title: { color: C.ink, fontSize: 23, fontWeight: '800', letterSpacing: -0.6, flexShrink: 1 },
-  body: { color: C.ink, fontSize: 15, lineHeight: 22 },
-  bold: { fontWeight: '700' },
-  link: { color: C.green, fontSize: 15, fontWeight: '700', paddingVertical: 6 },
-  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  button: { marginLeft: 'auto', backgroundColor: C.deep, borderRadius: 24, paddingHorizontal: 20, minHeight: 44, flexDirection: 'row', gap: 8, alignItems: 'center' },
-  buttonLabel: { color: C.white, fontWeight: '700', fontSize: 15 },
+  shade: { flex: 1, backgroundColor: 'rgba(10,26,21,0.93)' },
+  frame: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 22, paddingVertical: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
+  kicker: { color: C.lime, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  progress: { flexDirection: 'row', gap: 6, marginTop: 3 },
+  track: { height: 4, borderRadius: 2, flex: 1, backgroundColor: '#51645D' },
+  content: { flexGrow: 1, justifyContent: 'center', gap: 28, paddingVertical: 26 },
+  copy: { gap: 12 },
+  title: { color: C.white, fontWeight: '800', fontSize: 29, letterSpacing: -0.8 },
+  body: { color: '#E2ECE4', fontSize: 17, lineHeight: 25 },
+  bold: { fontSize: 16, color: C.ink, fontWeight: '700' },
+  light: { fontSize: 16, color: C.white, fontWeight: '600' },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 6 },
+  button: { marginLeft: 'auto', backgroundColor: C.lime, borderRadius: 26, minHeight: 50,
+    paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  guides: { borderRadius: 22, backgroundColor: C.white, marginTop: 16, paddingHorizontal: 18, paddingVertical: 12 },
+  caption: { fontSize: 14, color: C.muted, fontWeight: '600', marginBottom: 4 },
+  item: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 48 },
 });

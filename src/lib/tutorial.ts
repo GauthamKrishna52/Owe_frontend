@@ -1,5 +1,17 @@
 export type AccountEntry = 'existing' | 'registered' | { googleStarted: number; googleFinished: number };
-export type Tutorial = 'lend' | 'borrow' | 'share' | 'done';
+export type TourStep = 'lend' | 'borrow' | 'share' | 'chooseOwe' | 'review';
+export type Tutorial = TourStep | 'done';
+
+const basics: TourStep[] = ['lend', 'borrow'];
+const sharing: TourStep[] = ['share', 'chooseOwe', 'review'];
+
+export function tourPosition(step: TourStep): {
+  index: number; count: number; previous?: TourStep; next: Tutorial;
+} {
+  const steps = basics.includes(step) ? basics : sharing;
+  const index = steps.indexOf(step);
+  return { index, count: steps.length, previous: steps[index - 1], next: steps[index + 1] ?? 'done' };
+}
 
 // One key for both audiences so a new account never gets the upgrade tip after its tour.
 export const tutorialKey = (userId: string) => 'owe.tutorial.1.2.0.' + userId;
@@ -13,5 +25,6 @@ export function tutorialFor(entry: AccountEntry, createdAt: string, saved: strin
     const created = Date.parse(createdAt);
     if (created >= entry.googleStarted - 5000 && created <= entry.googleFinished + 5000) return 'lend';
   }
-  return version === '1.2.0' && canImport ? 'share' : 'done';
+  if (version !== '1.2.0' || !canImport) return 'done';
+  return saved === 'chooseOwe' || saved === 'review' ? saved : 'share';
 }

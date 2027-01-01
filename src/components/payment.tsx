@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, ZoomIn, useReducedMotion } from 'react-native-reanimated';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Dimensions, Keyboard, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import Animated, { ZoomIn, useReducedMotion } from 'react-native-reanimated';
 import type { Connection, api } from '@/lib/api';
 import { FormInput, FormScroll, useKeyboardTop } from './form-scroll';
-import { importLabels, receiptFriends } from '@/lib/receipt';
+import { importLabels, paymentIssue, receiptFriends } from '@/lib/receipt';
 import { usePaymentImport, type ImportContext } from '@/lib/use-payment-import';
 import type { Person } from '@/lib/contacts';
 import { ImportFields } from './import-fields';
-import { displayDigits } from '@/lib/workflow';
+import { amountDraft } from '@/lib/workflow';
 import { Avatar, C, EmptyState, Icon, money, type PaymentMode, RoundButton, Screen, SearchBox } from './owe';
-import { CardAmount, SummaryCard } from './summary-card';
+import { CardAmount, CardAmountInput, SummaryCard } from './summary-card';
 
 type Input = Parameters<typeof api.createTransaction>[2];
 type Props = {
@@ -34,17 +34,13 @@ export function Payment(props: Props) {
   const aliases = new Map(props.mode === 'import' ? props.contacts.map(p => [p.id, p.alias] as const) : []);
   const suggested = receiptFriends(receipt?.name ?? '', people, aliases);
   const blocked = receipt?.status === 'FAILED' || receipt?.status === 'PENDING';
-  // Android dialogs can resize independently of the activity's keyboard events.
-  const fullHeight = useRef({ width: 0, height: 0 });
-  const [resized, setResized] = useState(false);
-  const typing = useKeyboardTop() !== undefined || resized;
+  const typing = useKeyboardTop() !== undefined;
   const noteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [person, select] = useState<Connection | undefined>(() => props.mode === 'import'
     ? suggested.length === 1 ? suggested[0] : undefined
     : props.initialPerson);
-  const [keypad, showKeypad] = useState(!receipt?.amount);
   const [query, search] = useState('');
-  const [amount, change] = useState(receipt?.amount ?? '');
+  const [amount, setAmount] = useState(receipt?.amount ?? '');
   const [currency, setCurrency] = useState(props.mode === 'import' ? props.context.scan.receipt.currency : props.initialCurrency ?? 'INR');
   const [note, setNote] = useState('');
   const [privateEntry, toggle] = useState(false);
@@ -60,9 +56,11 @@ export function Payment(props: Props) {
   const pickerTitle = context ? 'Who was this payment with?' : request ? 'Who will you borrow from?' : 'Who did you lend to?';
   const tone = request ? 'mint' : 'lavender';
   const accent = request ? C.lime : C.lavender;
-  const { height } = useWindowDimensions();
-  const compact = typing || height < 740;
-  const valid = context ? imported.ready : Number(amount) > 0 && /^[A-Z]{3}$/.test(currency);
+  // Let FormScroll adjust the viewport without resizing the fields under the user's finger.
+  const compact = Dimensions.get('screen').height < 740;
+  const issue = context ? imported.issue : paymentIssue(amount, currency);
+  const hint = imported.checking ? 'Checking your balance…' : issue;
+  const valid = context ? imported.ready : !issue;
   const matches = person ? [] : people.filter(p => [p.name, p.email, aliases.get(p.userId)]
     .some(v => v?.toLowerCase().includes(query.trim().toLowerCase())));
   if (suggested.length) matches.sort((a, b) => Number(suggested.includes(b)) - Number(suggested.includes(a)));
@@ -78,14 +76,21 @@ export function Payment(props: Props) {
     if (context || !person || done) close();
     else changePerson();
   };
-  function digit(key: string) {
-    Keyboard.dismiss();
+  const onHardwareBack = useEffectEvent(() => {
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    else back();
+    return true;
+  });
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => onHardwareBack());
+    return () => subscription.remove();
+  }, []);
+  function changeAmount(text: string) {
+    const next = amountDraft(text);
+    if (next === undefined || next === amount) return;
     if (context) imported.edit();
-    change(old => {
-      if (key === 'delete') return old.slice(0, -1);
-      const next = key === '.' && !old ? '0.' : (old + key).replace(/^0(?=\d)/, '');
-      return /^\d{1,13}(\.\d{0,2})?$/.test(next) ? next : old;
-    });
+    setAmount(next);
   }
   async function submit() {
     if (!person || busy || !valid) return;
@@ -96,14 +101,8 @@ export function Payment(props: Props) {
     }
     if (await props.save({ otherUserEmail: person.email, amount: Number(amount), currency, note: note.trim(), incognito: privateEntry })) finish(true);
   }
-  return <Modal visible animationType={reduced ? 'none' : 'slide'} onRequestClose={back}>
-    <Screen
-      onLayout={({ nativeEvent: { layout } }) => {
-        const prev = fullHeight.current;
-        const height = layout.width === prev.width ? Math.max(prev.height, layout.height) : layout.height;
-        fullHeight.current = { width: layout.width, height };
-        setResized(height - layout.height > 100);
-      }}>
+  const content = (
+    <Screen>
       {done ? <FormScroll contentContainerStyle={s.success}>
         <Pressable accessibilityRole="button" onPress={close}>
           <SummaryCard tone={tone} style={s.receipt}>
@@ -137,7 +136,7 @@ export function Payment(props: Props) {
           </Pressable>
         </View> : !person ? <FormScroll key="picker" resetKey={query} contentContainerStyle={s.body}
           header={<View style={s.body}>
-            {!typing && <Text style={s.title}>{pickerTitle}</Text>}
+            <Text style={s.title}>{pickerTitle}</Text>
             {!!receipt?.name && <Text style={s.detail}>On the receipt · {receipt.name}</Text>}
             {context && !context.scan.readable && <Text style={s.detail}>Couldn’t read the screenshot. Choose a friend to enter details manually.</Text>}
             <SearchBox placeholder="Search connections" value={query} change={search} />
@@ -145,7 +144,7 @@ export function Payment(props: Props) {
           {matches.length ? <View style={s.list}>
             {matches.map((p, index) => <Pressable key={p.userId} accessibilityRole="button"
               style={({ pressed }) => [s.row, index > 0 && s.divider, pressed && { opacity: 0.6 }]}
-              onPress={() => { Keyboard.dismiss(); select(p); }}>
+              onPress={() => { if (amount) Keyboard.dismiss(); select(p); }}>
               <Avatar name={p.name} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={s.bold}>{aliases.get(p.userId) ? aliases.get(p.userId) + ' · ' : ''}{p.name}</Text>
@@ -155,8 +154,9 @@ export function Payment(props: Props) {
             </Pressable>)}
           </View> : <EmptyState icon="search" title="No matching connections" body="Try a different name or email." />}
         </FormScroll> :
-          <FormScroll key="details" contentContainerStyle={[s.body, { flexGrow: 1, gap: compact ? 8 : 14 }]}>
-            <Animated.View entering={reduced ? undefined : FadeInDown.duration(200)} pointerEvents={busy ? 'none' : 'auto'}
+          <FormScroll key="details" removeClippedSubviews={false} keyboardShouldPersistTaps="always"
+            contentContainerStyle={[s.body, { flexGrow: 1, gap: compact ? 8 : 14 }]}>
+            <View pointerEvents={busy ? 'none' : 'auto'}
               style={{ gap: compact ? 8 : 14, flexGrow: 1 }}>
               <SummaryCard tone={tone} style={[s.panel, compact && { paddingVertical: 10, gap: 6 }]}>
                 <Pressable onPress={changePerson} accessibilityRole="button" accessibilityHint="Change person" style={s.recipient}>
@@ -165,19 +165,9 @@ export function Payment(props: Props) {
                   <Icon name="down" color={C.muted} size={18} />
                 </Pressable>
                 {context && <Text style={[s.detail, s.centered]}>{person.email}</Text>}
-                <Pressable disabled={!context} accessibilityRole={context ? 'button' : undefined}
-                  accessibilityHint={context ? 'Edit amount' : undefined} onPress={() => { Keyboard.dismiss(); showKeypad(!keypad); }}>
-                  <CardAmount
-                    value={(currency === 'INR' ? '₹' : currency ? currency + ' ' : '') + displayDigits(amount)}
-                    size={typing ? 32 : compact ? 44 : 49}
-                    inset={38}
-                  />
-                </Pressable>
-                {context && <Pressable accessibilityRole="button" hitSlop={6}
-                  onPress={() => { Keyboard.dismiss(); showKeypad(!keypad); }}>
-                  <Text style={[s.centered, s.bold, { color: C.green }]}>{keypad ? 'Hide keypad' : 'Edit amount'}</Text>
-                </Pressable>}
-                {!typing && (!context || canRecord) && <Text style={s.explain}>{context
+                <CardAmountInput amount={amount} currency={currency} change={changeAmount}
+                  size={compact ? 44 : 49} />
+                {(!context || canRecord) && <Text style={s.explain}>{context
                   ? 'Your friend will be asked to confirm this payment.'
                   : request ? 'Your friend will get a request.' : 'Record money you’ve already sent.'}</Text>}
               </SummaryCard>
@@ -195,42 +185,39 @@ export function Payment(props: Props) {
                     style={[s.input, { width: 76, textAlign: 'center' }]}
                     placeholder="INR" />
                   <FormInput
-                    ref={noteRef} returnKeyType="done"
+                    ref={noteRef} inputMode="text" showSoftInputOnFocus
+                    returnKeyType="done" submitBehavior="blurAndSubmit"
                     accessibilityLabel="Note"
                     value={note}
                     onChangeText={setNote}
                     maxLength={500}
                     style={[s.input, { flex: 1 }]}
-                    placeholder="Add a note"
+                    placeholder="Add a note (optional)"
                     placeholderTextColor={C.muted} />
                 </View>
-                {currency.length !== 3 && <Text style={{ color: C.red }}>Enter a three-letter currency code.</Text>}
                 <View style={s.privacy}>
                   <Icon name="lock" color={privateEntry ? C.green : C.muted} size={20} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={s.bold}>Private record</Text>
-                    {!typing && <Text style={s.detail}>Settle only with this friend.</Text>}
+                    <Text style={s.detail}>Settle only with this friend.</Text>
                   </View>
                   <Switch accessibilityLabel="Private record" value={privateEntry} onValueChange={toggle} trackColor={{ true: C.green }} />
                 </View>
               </>}
-              {!typing && keypad && <View style={[s.deck, context && { marginTop: 0, flexGrow: 0 }]}>
-                {['123', '456', '789', '.0x'].map(row => <View key={row} style={s.keyRow}>
-                  {row.split('').map(k => <Pressable
-                    key={k}
-                    accessibilityRole="button"
-                    accessibilityLabel={k === 'x' ? 'Delete digit' : k}
-                    onPress={() => digit(k === 'x' ? 'delete' : k)}
-                    style={({ pressed }) => [s.key, compact && { minHeight: 44 }, pressed && { backgroundColor: accent }]}>
-                    {k === 'x' ? <Icon name="delete" /> : <Text style={s.number}>{k}</Text>}
-                  </Pressable>)}
-                </View>)}
-              </View>}
               {context && <ImportFields context={context} state={imported} amount={amount} currency={currency}
                 setCurrency={value => { imported.edit(); setCurrency(value); }} />}
-            </Animated.View>
+            </View>
+            {!!hint && !busy && <View style={s.hint}>
+              {imported.checking ? <ActivityIndicator color={C.green} size="small" /> :
+                <Icon name="info" color={imported.error ? C.red : C.green} size={18} />}
+              <Text accessibilityLiveRegion="polite" style={[s.hintText, imported.error && { color: C.red }]}>{hint}</Text>
+              {!!imported.error && <Pressable accessibilityRole="button" onPress={() => imported.edit()} hitSlop={6}>
+                <Text style={[s.bold, { color: C.green }]}>Try again</Text>
+              </Pressable>}
+            </View>}
             <Pressable
-              accessibilityRole="button"
+              accessibilityRole="button" accessibilityHint={hint}
+              accessibilityState={{ disabled: !valid || busy, busy }}
               disabled={!valid || busy}
               onPress={submit}
               style={({ pressed }) => [s.submit, { backgroundColor: accent, opacity: !valid ? 0.55 : pressed ? 0.75 : 1 }]}>
@@ -242,7 +229,10 @@ export function Payment(props: Props) {
           </FormScroll>}
       </>}
     </Screen>
-  </Modal>;
+  );
+  // Keep Android's input connection in the activity when the keyboard resizes the window.
+  if (Platform.OS === 'android') return content;
+  return <Modal visible animationType={reduced ? 'none' : 'slide'} onRequestClose={back}>{content}</Modal>;
 }
 
 const s = StyleSheet.create({
@@ -260,10 +250,8 @@ const s = StyleSheet.create({
   explain: { textAlign: 'center', fontSize: 13, lineHeight: 18, color: '#45564D' },
   input: { backgroundColor: C.white, borderRadius: 16, paddingHorizontal: 15, minHeight: 48, color: C.ink, fontSize: 16, borderWidth: 1, borderColor: C.line },
   privacy: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 5, minHeight: 44 },
-  deck: { flexGrow: 1, maxHeight: 300, padding: 6, backgroundColor: C.white, borderRadius: 24, marginTop: 'auto' },
-  keyRow: { flexDirection: 'row', flexGrow: 1 },
-  key: { flex: 1, minHeight: 52, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  number: { fontSize: 24, fontWeight: '600', color: C.ink },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 10, minHeight: 36 },
+  hintText: { flexShrink: 1, color: C.ink, fontSize: 14, lineHeight: 20 },
   submit: { minHeight: 54, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center', borderRadius: 28 },
   success: { flexGrow: 1, justifyContent: 'center', padding: 22 },
   receipt: { alignItems: 'center', padding: 24, gap: 12, marginBottom: 18 },

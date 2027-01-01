@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Transaction } from './api';
-import { chooseTarget, paymentInput, schedulePreview, submission, type Option, type PaymentInput, type Preview, type Receipt } from './receipt';
+import { chooseTarget, paymentInput, reviewIssue, schedulePreview, submission, type Option, type PaymentInput, type Preview, type Receipt } from './receipt';
 import type { Scan } from './use-receipt';
 
 export type ImportContext = {
@@ -63,7 +63,9 @@ export function usePaymentImport(context: ImportContext | undefined, personId: s
 
   const current = input && check?.input === input ? check : undefined;
   const review = current?.review;
-  const ready = !!review?.canSubmit && !!review.previewId && (!review.possibleDuplicates.length || acknowledged);
+  const checking = !!input && !current;
+  const issue = validation ?? current?.error ?? (review ? reviewIssue(review, acknowledged) : undefined);
+  const ready = !!review && !issue;
   function edit(patch: Partial<Draft> = {}) {
     if (lock.current) return;
     setDraft(old => ({
@@ -97,6 +99,6 @@ export function usePaymentImport(context: ImportContext | undefined, personId: s
       setSaving(false);
     }
   }
-  return { draft, edit, review, validation, checking: !!input && !current, error: current?.error, failure,
+  return { draft, edit, review, validation, checking, issue, error: current?.error, failure,
     acknowledged, acknowledge, saving, ready, submit };
 }

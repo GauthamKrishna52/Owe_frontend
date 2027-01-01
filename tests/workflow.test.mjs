@@ -1,10 +1,10 @@
-import { importLabels, receiptFriends, schedulePreview, parseReceipt, paymentInput, chooseTarget, submission } from "../.expo/tests/receipt.js";
+import { importLabels, receiptFriends, schedulePreview, parseReceipt, paymentInput, paymentIssue, reviewIssue, chooseTarget, submission } from "../.expo/tests/receipt.js";
 import { normalizePhone, matchPeople, searchSaved } from '../.expo/tests/contacts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityGroups, amountParts, balanceStatus, displayDigits, completesSwipe, swipeProgress, needsResponse, resolvedNotices, suggestions } from '../.expo/tests/workflow.js';
+import { activityGroups, amountDraft, amountParts, balanceStatus, displayDigits, completesSwipe, swipeProgress, needsResponse, resolvedNotices, suggestions } from '../.expo/tests/workflow.js';
 import { newerRelease, reminderDue, reminderInterval } from '../.expo/tests/releases.js';
-import { tutorialFor, tutorialKey } from '../.expo/tests/tutorial.js';
+import { tutorialFor, tutorialKey, tourPosition } from '../.expo/tests/tutorial.js';
 
 const loan = {
   id: 'a', payerId: 'friend', recipientId: 'me', trackedLoan: true,
@@ -103,6 +103,19 @@ test('the Share to Owe tip only appears on supported 1.2.0 installs and dismisse
   assert.equal(tip('second', '1.3.0', true), 'done');
 });
 
+test('the two guides have separate forward and back paths and resume saved steps', () => {
+  for (const steps of [['lend', 'borrow'], ['share', 'chooseOwe', 'review']]) {
+    steps.forEach((step, index) => {
+      assert.deepEqual(tourPosition(step), {
+        index, count: steps.length, previous: steps[index - 1], next: steps[index + 1] ?? 'done',
+      });
+      assert.equal(tutorialFor('existing', '2026-12-01', step, '1.2.0', true), step);
+    });
+  }
+  assert.equal(tutorialFor('existing', '2026-12-01', 'chooseOwe', '1.2.0', false), 'done');
+  assert.equal(tutorialFor('existing', '2026-12-01', 'review', '1.3.0', true), 'done');
+});
+
 test('the 1.2.0 GitHub release prompts 1.1.0 users only after publication', () => {
   const release = { tag_name: 'v1.2.0', html_url: 'https://example.org/releases/tag/v1.2.0' };
   assert.deepEqual(newerRelease('1.1.0', release), { version: '1.2.0', url: release.html_url });
@@ -168,7 +181,7 @@ test('person filter keeps both directions and separates your turn from waiting',
   assert.deepEqual(activityGroups(history, 'me', 'missing'), [[], [], []]);
 });
 
-test('card typography preserves currency, grouping and incomplete keypad entries', () => {
+test('card typography preserves currency, grouping and incomplete amount entries', () => {
   for (const [prefix, whole, fraction] of [
     ['₹', '1,250', ''], ['USD ', '0', '.'], ['', '123', '.0'], ['₹', '1,23,456', '.05'], ['AED\u00a0', '20', '.00'],
   ]) {
@@ -176,7 +189,20 @@ test('card typography preserves currency, grouping and incomplete keypad entries
   }
 });
 
-test('keypad display preserves decimals as typed and uses Indian grouping', () => {
+test('native payment editing supports clearing, pasting and decimal commas', () => {
+  for (const [input, expected] of [
+    ['', ''], ['0', '0'], ['.', '0.'], [',5', '0.5'], ['.05', '0.05'], ['00042,10', '42.10'],
+    ['100.', '100.'], [' 250.00 ', '250.00'], ['1234567890123.99', '1234567890123.99'],
+  ]) assert.equal(amountDraft(input), expected);
+});
+
+test('native payment editing rejects invalid amounts without truncating pasted digits', () => {
+  for (const invalid of ['1.234', '1,234', '1,2.5', '12..', '-10', '+10', '1e3', '1 000', '12345678901234']) {
+    assert.equal(amountDraft(invalid), undefined);
+  }
+});
+
+test('amount display preserves decimals as typed and uses Indian grouping', () => {
   for (const [input, expected] of [['', '0'], ['0.', '0.'], ['987654.', '9,87,654.'], ['1250.00', '1,250.00'], ['1234567.80', '12,34,567.80']]) {
     assert.equal(displayDigits(input), expected);
   }
@@ -257,6 +283,34 @@ test('pending and unsuccessful payments cannot be overridden', () => {
     assert.throws(() => paymentInput(receipt, 'friend', 'SCREENSHOT', true), /completed/);
   }
 });
+test('the next missing field is explained for manual and imported payments', () => {
+  for (const [amount, currency, hint] of [
+    ['', '', /amount/], ['0.00', 'INR', /amount/], ['5.', 'INR', /decimal/],
+    ['100', '', /currency/], ['5.25', 'IN', /currency/],
+  ]) {
+    assert.match(paymentIssue(amount, currency), hint);
+    assert.throws(() => paymentInput({ ...outgoing, amount, currency }, 'friend', 'SCREENSHOT', false), hint);
+  }
+  assert.equal(paymentIssue('5.25', 'INR'), undefined);
+  assert.throws(() => paymentInput({ ...outgoing, direction: undefined }, 'friend', 'SCREENSHOT', false), /I sent.*I received/);
+});
+
+test('each blocked review explains the action and prevents recording', () => {
+  const input = paymentInput(outgoing, 'friend', 'SCREENSHOT', false);
+  for (const [action, hint] of [
+    ['SELECT_REQUEST', /request/], ['SELECT_REPAYMENT', /balance/], ['EXCESS', /exceeds/],
+    ['PENDING_REPAYMENT', /awaiting confirmation/], ['DUPLICATE', /Already recorded/],
+  ]) {
+    const review = { action, possibleDuplicates: [], canSubmit: false, previewId: null };
+    assert.match(reviewIssue(review, false), hint);
+    assert.throws(() => submission(input, review, false), hint);
+  }
+  const review = { action: 'LEND', possibleDuplicates: ['similar'], canSubmit: true, previewId: 'preview' };
+  assert.match(reviewIssue(review, false), /different payment/);
+  assert.equal(reviewIssue(review, true), undefined);
+  assert.match(reviewIssue({ ...review, previewId: null }, true), /Check/);
+});
+
 test('uncertain OCR needs explicit confirmation and valid corrected data', () => {
   const receipt = parseReceipt('Sent to Manu\n₹300');
   assert.throws(() => paymentInput(receipt, 'friend', 'SCREENSHOT', false), /Confirm/);

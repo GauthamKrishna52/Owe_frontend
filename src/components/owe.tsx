@@ -9,6 +9,8 @@ export const C = {
   red: '#B33A31', paleRed: '#FFE6E1', blue: '#514799', paleBlue: '#ECE9FF',
 };
 const icons = {
+  info: { ios: 'info.circle', android: 'info', web: 'info' },
+  share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
   equal: { ios: 'equal', android: 'drag_handle', web: 'drag_handle' },
   right: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
@@ -28,7 +30,6 @@ const icons = {
   Profile: { ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
-  delete: { ios: 'delete.left', android: 'backspace', web: 'backspace' },
   record: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' },
   request: { ios: 'arrow.down.left', android: 'south_west', web: 'south_west' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
@@ -40,11 +41,11 @@ export function Icon({ name, color = C.ink, size = 24 }: { name: keyof typeof ic
   return <SymbolView name={icons[name]} size={size} tintColor={color} />;
 }
 
-// Keep lists, sheets and the keypad within comfortable reach on wide screens.
+// Keep lists, sheets and forms within comfortable reach on wide screens.
 export const column = { width: '100%', maxWidth: 580, alignSelf: 'center' } as const;
 
-export function Screen({ children, onLayout }: Pick<React.ComponentProps<typeof SafeAreaView>, 'children' | 'onLayout'>) {
-  return <SafeAreaView onLayout={onLayout} style={{ flex: 1, backgroundColor: C.paper }}>
+export function Screen({ children, hidden = false }: { children: React.ReactNode; hidden?: boolean }) {
+  return <SafeAreaView style={{ flex: 1, backgroundColor: C.paper, display: hidden ? 'none' : 'flex' }}>
     <View style={[column, { flex: 1 }]}>{children}</View>
   </SafeAreaView>;
 }

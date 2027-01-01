@@ -4,7 +4,7 @@ import { DialogProvider, useDialog } from '@/components/dialogs';
 import { Inbox, unregisterPush } from '@/components/inbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Pressable,
+  ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Platform, Pressable,
   RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,7 @@ import { BalanceCard } from '@/components/balance-card';
 import { Avatar, Brand, C, column, EmptyState, Icon, LoanActions, type PaymentMode, RoundButton, Screen, SearchBox, Skeleton } from '@/components/owe';
 import { needsResponse, suggestions, type Repayment, type TransactionAction } from '@/lib/workflow';
 import { Settlement } from '@/components/settlement';
-import { HomeTutorial } from '@/components/tutorial';
+import { HomeTutorial, TutorialLinks } from '@/components/tutorial';
 import type { AccountEntry } from '@/lib/tutorial';
 import { UpdateBanner, useRelease, version } from '@/components/update';
 import { useReceipt } from '@/lib/use-receipt';
@@ -314,7 +314,9 @@ function AccountScreen() {
   const count = payments.length + data.incomingConnections.length;
   const selected = details ? data.history.find(tx => tx.id === details) : undefined;
   const reviewing = !scanner.pending && review && count > 0 && !modal && !inboxOpen && !typing && !selected;
-  return <Screen>
+  const importing = !modal && !inboxOpen && !selected ? scanner.pending : undefined;
+  // Android payments share the activity window. Preserve the tab and its listeners underneath.
+  const account = <Screen hidden={Platform.OS === 'android' && !!(modal || importing)}>
     {/* Keep notification listeners mounted when switching tabs. */}
     <View pointerEvents="box-none" style={showHomeBar ? styles.topbar : styles.notificationOverlay}>
       {showHomeBar && <Brand name={data.profile.name} />}
@@ -338,7 +340,8 @@ function AccountScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green} />}>
       <Animated.View entering={reduced ? undefined : FadeInDown.duration(200)}>
         {tab === 'Home' && <HomeTutorial key={currentId} userId={currentId} createdAt={data.profile.createdAt}
-          entry={entry} canImport={scanner.available}>
+          entry={entry} canImport={scanner.available}
+          paused={!!scanner.pending || !!modal || reviewing || !!selected || inboxOpen || busy}>
           {discovery.phone && !discovery.phone.lastFour && !discovery.dismissed &&
             <View style={[styles.infoCard, { marginBottom: 16 }]}>
               <Text style={styles.infoTitle}>Let friends find you on Owe</Text>
@@ -362,12 +365,12 @@ function AccountScreen() {
           onSend={sendConnection}
           onRespond={respondConnection}
           onRemove={removeConnection}
-          start={(mode, person) => { Keyboard.dismiss(); setModal({ mode, person }); }}
+          start={(mode, person) => setModal({ mode, person })}
           viewHistory={person => setTab('Activity', person)}
           busy={busy} />}
         {tab === 'Activity' && <ActivityTab currentUserId={currentId} history={data.history}
           friend={friend} clearFriend={() => filterByFriend(undefined)} open={openEntry} onAction={transactionAction} busy={busy} />}
-        {tab === 'Profile' && <ProfileTab discovery={discovery} settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen}
+        {tab === 'Profile' && <ProfileTab canImport={scanner.available} discovery={discovery} settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen}
           data={data}
           update={update}
           name={profileName}
@@ -412,9 +415,12 @@ function AccountScreen() {
     </ReviewSheet>}
     {selected && !modal && !inboxOpen && <TransactionDetails tx={selected} currentUserId={currentId} busy={busy}
       onAction={transactionAction} close={() => setDetails(undefined)} />}
-    {scanner.pending && !modal && !inboxOpen && !selected && <Payment key={currentId} mode="import"
+  </Screen>;
+  return <>
+    {account}
+    {importing && <Payment key={currentId} mode="import"
       people={data.connections} contacts={discovery.people} close={clearScan}
-      context={{ scan: scanner.pending, token, history: data.history, refresh,
+      context={{ scan: importing, token, history: data.history, refresh,
         findFriends: () => { clearScan(); setTab('Connections'); } }} />}
     {modal && <Payment
       mode={modal.mode}
@@ -424,7 +430,7 @@ function AccountScreen() {
       busy={busy}
       close={() => setModal(null)}
       save={input => withAction(() => api.createTransaction(token, modal.mode === 'request' ? 'requests' : 'offline', input))} />}
-  </Screen>;
+  </>;
 }
 
 function AuthView({ update, mode, setMode, name, setName, username, setUsername, email, setEmail, password, setPassword, busy, onSubmit, onGoogle }: { update: ReturnType<typeof useRelease>; mode: 'login' | 'register'; setMode: (v: 'login' | 'register') => void; name: string; setName: (v: string) => void; username: string; setUsername: (v: string) => void; email: string; setEmail: (v: string) => void; password: string; setPassword: (v: string) => void; busy: boolean; onSubmit: () => void; onGoogle: () => void }) {
@@ -793,9 +799,9 @@ function PhoneCard({ discovery: d }: { discovery: Discovery }) {
   </>;
 }
 
-function ProfileTab({ discovery, settingsOpen, setSettingsOpen, data, name, setName, busy, onSave, onLogout, update }: {
+function ProfileTab({ canImport, discovery, settingsOpen, setSettingsOpen, data, name, setName, busy, onSave, onLogout, update }: {
   data: Snapshot; name: string | null; setName: (v: string | null) => void; busy: boolean; onSave: () => void; onLogout: () => void;
-  discovery: Discovery; update: ReturnType<typeof useRelease>; settingsOpen: boolean; setSettingsOpen: (open: boolean) => void;
+  canImport: boolean; discovery: Discovery; update: ReturnType<typeof useRelease>; settingsOpen: boolean; setSettingsOpen: (open: boolean) => void;
 }) {
   const typing = useKeyboardTop() !== undefined;
   const profile = data.profile!;
@@ -812,6 +818,7 @@ function ProfileTab({ discovery, settingsOpen, setSettingsOpen, data, name, setN
       <Text accessibilityRole="header" style={styles.settingsTitle}>Settings</Text>
     </View>
     <PhoneCard discovery={discovery} />
+    <TutorialLinks canImport={canImport} />
     <View style={styles.settings}>
       <Pressable accessibilityRole="button" disabled={busy} style={styles.textAction} onPress={onLogout}>
         <Icon name="logout" color={C.red} size={19} />
